@@ -184,10 +184,25 @@ def apply_routes_via_swig(
 
 
 def register_action_plugin() -> None:
-    """Register ViaPath as a legacy KiCad 10 SWIG ActionPlugin."""
+    """Register ViaPath as a legacy KiCad 10 SWIG ActionPlugin.
+
+    Safely skips registration when imported outside a live KiCad PCB Editor
+    session so wxWidgets never raises `assert "PgmOrNull()" failed`.
+    """
     try:
+        import sys
         import pcbnew
+        import wx
     except ImportError:
+        return
+
+    # Only register inside KiCad's active GUI process (never during standalone
+    # python.exe imports, IPC plugin runs, or pytest where PgmOrNull() is NULL).
+    app = wx.GetApp()
+    if app is None:
+        return
+    host = f"{Path(sys.executable).name} {app.GetAppName()}".lower()
+    if "kicad" not in host and "pcbnew" not in host:
         return
 
     class ViaPathActionPlugin(pcbnew.ActionPlugin):
