@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
 from .models import BoardModel, Footprint, Pad, PlacementStats
+from .standards_engine import estimate_loop_inductance_nh
 
 _PWR_NAME_RE = re.compile(r"(^|/|[-_(])(vcc|vdd|avdd|dvdd|vin|vbat|vbus|vsys|3v3|3\.3v|5v|5\.0v|1v8|1\.8v|12v|24v|\+3v3|\+5v)([_)-]|\d|$)", re.IGNORECASE)
 _GND_NAME_RE = re.compile(r"(^|/|[-_(])(gnd|agnd|dgnd|pgnd|vss|0v)([_)-]|\d|$)", re.IGNORECASE)
@@ -473,7 +474,8 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
                 _move_fp(cap, pads, px, py)
                 _clamp_to_board(cap, pads, x0, y0, x1, y1, edge_margin_mm)
                 dist = math.hypot(cap.x_mm - target_pad.x_mm, cap.y_mm - target_pad.y_mm)
-                cap.placement_reason = f"Decoupling cap → {dist:.1f}mm from {target_pad.ref}.{target_pad.pad_number} ({target_pad.net_name})"
+                l_nh = estimate_loop_inductance_nh(dist, return_multiplier=1.6)
+                cap.placement_reason = f"Decoupling cap → {dist:.1f}mm (~{l_nh:.1f}nH loop) from {target_pad.ref}.{target_pad.pad_number} ({target_pad.net_name})"
                 stats.decoupling_caps_paired += 1
 
     # Step 10: Place LEDs near edge/resistor and resistors inline between endpoints

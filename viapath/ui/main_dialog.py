@@ -13,6 +13,7 @@ from typing import Callable, List, Optional, Tuple
 import wx
 import wx.grid
 
+from ..adaptive_advisor import apply_adaptive_profile, format_adaptive_profile_text
 from ..design_rules_db import DESIGN_GUIDELINES, get_wire_profile, summary_guidelines_text
 from ..gpu_backend import ComputeBackend
 from ..kicad_sexpr import save_placed_kicad_pcb, save_routed_kicad_pcb
@@ -22,6 +23,7 @@ from ..placer import auto_place_board
 from ..router import ViaPathRouter
 from ..si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
 from ..stackup import get_stackup_presets, stackup_from_layer_names
+from ..standards_engine import audit_board_standards, format_standards_audit_text
 from .preview_canvas import BoardPreviewCanvas
 from .theme import (
     ACCENT_AMBER,
@@ -82,12 +84,14 @@ class ViaPathDialog(wx.Dialog):
         self.last_report: Optional[SIReport] = None
         self._routing_busy = False
 
-        # Auto-classify every wire type with zero manual configuration
+        # Auto-classify every wire type and adapt rules from live board profile
         classify_nets(self.board, self.stackup, self.rules)
+        self.board_profile = apply_adaptive_profile(self.board, self.stackup, self.rules)
 
         self._build_ui()
         self._populate_nets_table()
         self._update_auto_summary()
+        self._refresh_standards_tab()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Centre()
 
@@ -372,11 +376,22 @@ class ViaPathDialog(wx.Dialog):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _refresh_standards_tab(self) -> None:
+        self.board_profile = apply_adaptive_profile(self.board, self.stackup, self.rules)
+        audit = audit_board_standards(self.board, self.stackup, self.rules)
+        text = (
+            format_adaptive_profile_text(self.board_profile)
+            + "\n\n"
+            + format_standards_audit_text(audit)
+        )
+        self.txt_rules.SetValue(text)
+
     def _on_place_done(self, pstats) -> None:
         self.btn_place.Enable(True)
         self._did_auto_place = True
         self._populate_place_table()
         self.canvas.set_board(self.board)
+        self._refresh_standards_tab()
         self.notebook.SetSelection(1)
         self.lbl_status.SetLabel(
             f"Auto-Placed {pstats.components_placed} parts • "
@@ -552,10 +567,12 @@ class ViaPathDialog(wx.Dialog):
 
         self.canvas.set_board(self.board)
         self.txt_si.SetValue(format_si_report_markdown(report))
+        self._refresh_standards_tab()
+        audit = audit_board_standards(self.board, self.stackup, self.rules)
         self.lbl_status.SetLabel(
             f"Done • {stats.routed_connections}/{stats.total_connections} routed • "
             f"{stats.total_length_mm:.2f} mm • {stats.total_vias} vias • "
-            f"SI {report.score}/100 • {stats.gpu_kernel_ms:.0f} ms GPU"
+            f"SI {report.score}/100 • Standards {audit.overall_score}/100 • {stats.gpu_kernel_ms:.0f} ms GPU"
         )
 
     def _on_route_error(self, err: str) -> None:

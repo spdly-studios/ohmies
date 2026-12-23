@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from .adaptive_advisor import apply_adaptive_profile, format_adaptive_profile_text
 from .gpu_backend import ComputeBackend
 from .kicad_sexpr import load_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
 from .models import DesignRules
@@ -15,6 +16,7 @@ from .placer import auto_place_board
 from .router import ViaPathRouter
 from .si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
 from .stackup import stackup_for_layers
+from .standards_engine import audit_board_standards, format_standards_audit_text
 
 
 def _cmd_gpu_info(args: argparse.Namespace) -> int:
@@ -41,9 +43,11 @@ def _cmd_route(args: argparse.Namespace) -> int:
         enable_length_matching=(not args.no_match),
     )
     classify_nets(board, stackup, rules)
+    prof = apply_adaptive_profile(board, stackup, rules)
     router = ViaPathRouter(board, stackup, rules)
     tracks, vias, stats = router.route()
     report = analyze_signal_integrity(board, stackup, rules)
+    audit = audit_board_standards(board, stackup, rules)
 
     out_path = Path(args.output) if args.output else Path(args.input).with_name(Path(args.input).stem + "_routed.kicad_pcb")
     save_routed_kicad_pcb(args.input, out_path, board, tracks, vias)
@@ -59,7 +63,8 @@ def _cmd_route(args: argparse.Namespace) -> int:
     print(f"  Length:      {stats.total_length_mm:.2f} mm ({len(tracks)} segments)")
     print(f"  Vias:        {stats.total_vias}")
     print(f"  Runtime:     {stats.runtime_ms:.1f} ms (GPU kernels: {stats.gpu_kernel_ms:.1f} ms)")
-    print(f"  SI Score:    {report.score}/100")
+    print(f"  SI Score:    {report.score}/100  |  Standards: {audit.overall_score}/100")
+    print(f"  Congestion:  {prof.congestion_level} ({prof.pad_density_per_cm2:.1f} pads/cm²)  |  IPC-7351B: {prof.recommended_density_tier}")
     print(f"  Reports:     {md_path}, {json_path}")
     return 0 if stats.routed_connections == stats.total_connections else 2
 
