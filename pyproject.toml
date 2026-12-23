@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=65.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "viapath"
+version = "1.0.0"
+description = "GPU-accelerated 1-4 layer PCB routing tool with impedance control, power/signal sizing, and signal integrity analysis for KiCad 10"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "wgpu>=0.20",
+    "kicad-python>=0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+cuda = ["cupy-cuda13x>=13.0"]
+
+[project.scripts]
+viapath = "viapath.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["viapath*"]

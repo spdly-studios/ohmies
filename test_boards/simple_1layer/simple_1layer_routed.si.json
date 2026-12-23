@@ -1,0 +1,140 @@
+{
+  "score": 95,
+  "board_name": "simple_1layer",
+  "layer_count": 1,
+  "stackup_name": "1L Standard FR-4 (1.6mm, 1oz)",
+  "summary": {
+    "si_score": 95,
+    "total_nets": 5,
+    "total_length_mm": 119.58,
+    "total_vias": 0,
+    "max_ir_drop_mv": 59.82,
+    "max_parallel_crosstalk_mm": 19.27,
+    "max_diff_skew_mm": 0.0,
+    "warning_count": 1,
+    "error_count": 0
+  },
+  "pair_skews_mm": {},
+  "pair_skews_ps": {},
+  "group_skews_mm": {},
+  "net_metrics": {
+    "3V3": {
+      "net_name": "3V3",
+      "role": "power",
+      "length_mm": 22.445,
+      "width_mm": 0.6,
+      "via_count": 0,
+      "layer_list": [
+        "F.Cu"
+      ],
+      "target_z0_ohm": null,
+      "achieved_z0_ohm": null,
+      "z0_error_pct": null,
+      "delay_ps": 123.67,
+      "dc_resistance_ohm": 0.0184,
+      "ir_drop_mv": 14.73,
+      "current_density_a_mm2": 38.31,
+      "max_parallel_crosstalk_mm": 0.0,
+      "min_neighbor_gap_mm": null,
+      "return_path_coverage_pct": 100.0
+    },
+    "GND": {
+      "net_name": "GND",
+      "role": "ground",
+      "length_mm": 60.766,
+      "width_mm": 0.6,
+      "via_count": 0,
+      "layer_list": [
+        "F.Cu"
+      ],
+      "target_z0_ohm": null,
+      "achieved_z0_ohm": null,
+      "z0_error_pct": null,
+      "delay_ps": 334.83,
+      "dc_resistance_ohm": 0.0499,
+      "ir_drop_mv": 59.82,
+      "current_density_a_mm2": 57.47,
+      "max_parallel_crosstalk_mm": 19.27,
+      "min_neighbor_gap_mm": 0.878,
+      "return_path_coverage_pct": 100.0
+    },
+    "LED_A": {
+      "net_name": "LED_A",
+      "role": "signal",
+      "length_mm": 5.155,
+      "width_mm": 0.25,
+      "via_count": 0,
+      "layer_list": [
+        "F.Cu"
+      ],
+      "target_z0_ohm": null,
+      "achieved_z0_ohm": null,
+      "z0_error_pct": null,
+      "delay_ps": 28.31,
+      "dc_resistance_ohm": 0.0101,
+      "ir_drop_mv": 0.51,
+      "current_density_a_mm2": 5.75,
+      "max_parallel_crosstalk_mm": 0.0,
+      "min_neighbor_gap_mm": null,
+      "return_path_coverage_pct": 100.0
+    },
+    "RF_CLK": {
+      "net_name": "RF_CLK",
+      "role": "clock",
+      "length_mm": 18.409,
+      "width_mm": 0.9,
+      "via_count": 0,
+      "layer_list": [
+        "F.Cu"
+      ],
+      "target_z0_ohm": 50.0,
+      "achieved_z0_ohm": 54.83,
+      "z0_error_pct": 9.66,
+      "delay_ps": 101.79,
+      "dc_resistance_ohm": 0.0101,
+      "ir_drop_mv": 0.5,
+      "current_density_a_mm2": 1.6,
+      "max_parallel_crosstalk_mm": 19.27,
+      "min_neighbor_gap_mm": 0.878,
+      "return_path_coverage_pct": 85.0
+    },
+    "VIN": {
+      "net_name": "VIN",
+      "role": "power",
+      "length_mm": 12.8,
+      "width_mm": 0.6,
+      "via_count": 0,
+      "layer_list": [
+        "F.Cu"
+      ],
+      "target_z0_ohm": null,
+      "achieved_z0_ohm": null,
+      "z0_error_pct": null,
+      "delay_ps": 70.53,
+      "dc_resistance_ohm": 0.0105,
+      "ir_drop_mv": 15.75,
+      "current_density_a_mm2": 71.84,
+      "max_parallel_crosstalk_mm": 0.0,
+      "min_neighbor_gap_mm": null,
+      "return_path_coverage_pct": 100.0
+    }
+  },
+  "issues": [
+    {
+      "severity": "info",
+      "category": "return_path",
+      "net_name": "RF_CLK",
+      "message": "1-layer board: no dedicated reference plane; using CPWG impedance control",
+      "value": 85.0,
+      "limit": 100.0
+    },
+    {
+      "severity": "warning",
+      "category": "crosstalk",
+      "net_name": "GND <-> RF_CLK",
+      "message": "Parallel run 19.3 mm at 0.88 mm gap (<3W spacing rule)",
+      "value": 19.27,
+      "limit": 3.0
+    }
+  ]
+}

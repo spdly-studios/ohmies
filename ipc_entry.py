@@ -1,0 +1,45 @@
+"""KiCad 10/11 IPC API plugin entrypoint for ViaPath."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+# Ensure plugin root is importable when launched out-of-process by KiCad
+PLUGIN_ROOT = Path(__file__).resolve().parent
+if str(PLUGIN_ROOT) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_ROOT))
+
+
+def main() -> int:
+    import wx
+    from viapath.kicad_ipc import apply_routes_via_ipc, connect_kicad, read_board_via_ipc
+    from viapath.ui.main_dialog import ViaPathDialog
+
+    app = wx.App(False)
+    try:
+        kicad = connect_kicad(os.environ.get("KICAD_API_SOCKET"))
+        kboard = kicad.get_board()
+        board_model = read_board_via_ipc(kboard)
+    except Exception as exc:
+        wx.MessageBox(
+            f"Could not connect to KiCad 10 IPC API.\n\n"
+            f"Make sure 'Enable KiCad API' is checked in Preferences → Plugins "
+            f"and a board is open in the PCB Editor.\n\nDetails: {exc}",
+            "ViaPath IPC Connection Error",
+            wx.OK | wx.ICON_ERROR,
+        )
+        return 1
+
+    def on_apply(tracks, vias):
+        return apply_routes_via_ipc(kboard, tracks, vias, replace_existing=True)
+
+    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, mode_label="IPC API (KiCad 10/11)")
+    dlg.ShowModal()
+    dlg.Destroy()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
