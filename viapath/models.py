@@ -236,6 +236,7 @@ class KeepoutZone:
     no_pads: bool = True
     no_copper_pour: bool = True
     no_footprints: bool = True
+    owner_ref: str = ""  # Non-empty for footprint-embedded keepouts (e.g. ESP32 antenna)
 
     def applies_to_layer(self, layer_name: str) -> bool:
         return "*.Cu" in self.layers or layer_name in self.layers or not self.layers

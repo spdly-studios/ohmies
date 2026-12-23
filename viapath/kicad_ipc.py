@@ -260,39 +260,62 @@ def read_board_via_ipc(kboard) -> BoardModel:
         except Exception:
             continue
 
-    # Read real KiCad rule-area / keepout zones
+    # Read BOTH board-level AND footprint-embedded rule-area / keepout zones (e.g. ESP32 antenna!)
     keepouts: List[KeepoutZone] = []
+
+    def _parse_ipc_zone(kz, owner_ref: str = "") -> None:
+        is_ra = kz.is_rule_area() if callable(getattr(kz, "is_rule_area", None)) else bool(getattr(kz, "is_rule_area", False))
+        if not is_ra:
+            return
+        ras = getattr(kz, "rule_area_settings", None)
+        pts: List[Tuple[float, float]] = []
+        outline = getattr(kz, "outline", None)
+        if outline is not None and hasattr(outline, "outline"):
+            for node in outline.outline:
+                if hasattr(node, "point"):
+                    pts.append((_safe_to_mm(node.point.x), _safe_to_mm(node.point.y)))
+        if not pts:
+            return
+        lyrs = []
+        for lid in getattr(kz, "layers", []):
+            try:
+                lyrs.append(str(kboard.get_layer_name(lid)))
+            except Exception:
+                continue
+        no_tr = bool(getattr(ras, "keepout_tracks", False)) if ras else True
+        no_vi = bool(getattr(ras, "keepout_vias", False)) if ras else True
+        no_pa = bool(getattr(ras, "keepout_pads", False)) if ras else True
+        no_cu = bool(getattr(ras, "keepout_copper", False)) if ras else True
+        no_fp = bool(getattr(ras, "keepout_footprints", False)) if ras else True
+        if not any((no_tr, no_vi, no_pa, no_cu, no_fp)):
+            return
+        label = str(getattr(kz, "name", "") or (f"{owner_ref}_keepout" if owner_ref else "Keepout"))
+        keepouts.append(KeepoutZone(
+            name=label,
+            layers=lyrs or ["*.Cu"],
+            points_mm=pts,
+            no_tracks=no_tr,
+            no_vias=no_vi,
+            no_pads=no_pa,
+            no_copper_pour=no_cu,
+            no_footprints=no_fp,
+            owner_ref=owner_ref,
+        ))
+
     try:
         for kz in kboard.get_zones():
-            if not getattr(kz, "is_rule_area", False):
-                continue
-            ras = getattr(kz, "rule_area_settings", None)
-            pts: List[Tuple[float, float]] = []
-            outline = getattr(kz, "outline", None)
-            if outline is not None and hasattr(outline, "outline"):
-                for node in outline.outline:
-                    if hasattr(node, "point"):
-                        pts.append((_safe_to_mm(node.point.x), _safe_to_mm(node.point.y)))
-            if not pts:
-                continue
-            lyrs = []
-            for lid in getattr(kz, "layers", []):
-                try:
-                    lyrs.append(str(kboard.get_layer_name(lid)))
-                except Exception:
-                    continue
-            keepouts.append(KeepoutZone(
-                name=str(getattr(kz, "name", "") or "Keepout"),
-                layers=lyrs or ["*.Cu"],
-                points_mm=pts,
-                no_tracks=bool(getattr(ras, "keepout_tracks", True)) if ras else True,
-                no_vias=bool(getattr(ras, "keepout_vias", True)) if ras else True,
-                no_pads=bool(getattr(ras, "keepout_pads", True)) if ras else True,
-                no_copper_pour=bool(getattr(ras, "keepout_copper", True)) if ras else True,
-                no_footprints=bool(getattr(ras, "keepout_footprints", True)) if ras else True,
-            ))
+            _parse_ipc_zone(kz)
     except Exception as exc:
-        logger.debug("Skipping keepout read: %s", exc)
+        logger.debug("Skipping board keepout read: %s", exc)
+    try:
+        for kfp in kboard.get_footprints():
+            ref = str(kfp.reference_field.text.value) if hasattr(kfp, "reference_field") else ""
+            fp_def = getattr(kfp, "definition", None)
+            for it in getattr(fp_def, "items", []) if fp_def else []:
+                if "zone" in type(it).__name__.lower():
+                    _parse_ipc_zone(it, owner_ref=ref)
+    except Exception as exc:
+        logger.debug("Skipping footprint keepout read: %s", exc)
 
     return BoardModel(
         name=str(getattr(kboard, "name", "KiCad_Board")),

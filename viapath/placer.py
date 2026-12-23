@@ -436,10 +436,11 @@ def auto_place_board(
     locked_refs: Set[str] = {fp.ref for fp in fps if fp.locked}
     pad_to_fp: Dict[int, Footprint] = {pi: fp for fp in fps for pi in fp.pad_indices}
 
-    # Inject virtual locked obstacles for `no_footprints` / `no_pads` keepout zones
+    # Inject virtual locked obstacles for board-level `no_footprints` / `no_pads` keepout zones
+    # (Skip footprint-embedded keepouts belonging to a movable footprint so it never collides with itself)
     keepout_obstacles: List[Footprint] = []
     for kidx, ko in enumerate(board.keepouts):
-        if not (ko.no_footprints or ko.no_pads) or len(ko.points_mm) < 3:
+        if ko.owner_ref or not (ko.no_footprints or ko.no_pads) or len(ko.points_mm) < 3:
             continue
         kx0, ky0, kx1, ky1 = ko.bbox()
         kref = f"__KEEPOUT_{kidx}"
