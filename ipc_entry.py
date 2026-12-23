@@ -22,6 +22,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 def main() -> int:
     import wx
     from viapath.kicad_ipc import (
+        apply_copper_pours_via_ipc,
         apply_placements_via_ipc,
         apply_routes_via_ipc,
         apply_silkscreen_via_ipc,
@@ -54,7 +55,13 @@ def main() -> int:
     def on_silk(placements):
         return apply_silkscreen_via_ipc(kboard, placements)
 
-    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, place_callback=on_place, silk_callback=on_silk)
+    def on_pour(pours):
+        return apply_copper_pours_via_ipc(kboard, pours)
+
+    dlg = ViaPathDialog(
+        None, board=board_model,
+        apply_callback=on_apply, place_callback=on_place, silk_callback=on_silk, pour_callback=on_pour,
+    )
     dlg.ShowModal()
     dlg.Destroy()
     return 0

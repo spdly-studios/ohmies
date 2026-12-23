@@ -436,6 +436,27 @@ def auto_place_board(
     locked_refs: Set[str] = {fp.ref for fp in fps if fp.locked}
     pad_to_fp: Dict[int, Footprint] = {pi: fp for fp in fps for pi in fp.pad_indices}
 
+    # Inject virtual locked obstacles for `no_footprints` / `no_pads` keepout zones
+    keepout_obstacles: List[Footprint] = []
+    for kidx, ko in enumerate(board.keepouts):
+        if not (ko.no_footprints or ko.no_pads) or len(ko.points_mm) < 3:
+            continue
+        kx0, ky0, kx1, ky1 = ko.bbox()
+        kref = f"__KEEPOUT_{kidx}"
+        kfp = Footprint(
+            ref=kref, x_mm=0.5 * (kx0 + kx1), y_mm=0.5 * (ky0 + ky1),
+            width_mm=max(0.5, kx1 - kx0), height_mm=max(0.5, ky1 - ky0),
+            crtyd_min_x_mm=-0.5 * (kx1 - kx0), crtyd_min_y_mm=-0.5 * (ky1 - ky0),
+            crtyd_max_x_mm=0.5 * (kx1 - kx0), crtyd_max_y_mm=0.5 * (ky1 - ky0),
+            has_real_courtyard=True, role="keepout", locked=True,
+        )
+        keepout_obstacles.append(kfp)
+        locked_refs.add(kref)
+    if keepout_obstacles:
+        fps_all = fps + keepout_obstacles
+    else:
+        fps_all = fps
+
     # Step 1: Anchor main IC using exact courtyard center
     if anchor is not None and not anchor.locked:
         _move_fp_center_to(anchor, pads, cx, cy)
@@ -629,18 +650,18 @@ def auto_place_board(
             _move_fp_center_to(res, pads, sum(p.x_mm for p in pts) / len(pts), sum(p.y_mm for p in pts) / len(pts))
             _clamp_to_board(res, pads, x0, y0, x1, y1, edge_margin_mm)
 
-    # Step 11: Exact legalization first (handles Pin-1-origin connectors & large bodies!)
+    # Step 11: Exact legalization first (handles Pin-1-origin connectors, large bodies & keepouts!)
     stats.overlaps_resolved += _legalize_overlaps(
-        fps, pads, (x0, y0, x1, y1), locked_refs=locked_refs, margin_mm=part_margin_mm, edge_mm=edge_margin_mm
+        fps_all, pads, (x0, y0, x1, y1), locked_refs=locked_refs, margin_mm=part_margin_mm, edge_mm=edge_margin_mm
     )
 
     # If the anchored large IC pinched a side corridor (e.g., ESP32 DevKit on a tight board),
     # allow the anchor IC to slide within bounds and re-legalize with 0-overlap priority!
-    ov_check, dr_check = _count_conflicts(fps, pads, margin_mm=part_margin_mm * 0.6)
+    ov_check, dr_check = _count_conflicts(fps_all, pads, margin_mm=part_margin_mm * 0.6)
     if (ov_check > 0 or dr_check > 0) and anchor is not None and not anchor.locked:
-        relaxed_locks = {fp.ref for fp in fps if fp.locked}
+        relaxed_locks = {fp.ref for fp in fps_all if fp.locked}
         stats.overlaps_resolved += _legalize_overlaps(
-            fps, pads, (x0, y0, x1, y1), locked_refs=relaxed_locks, margin_mm=part_margin_mm * 0.5, edge_mm=0.35, max_iters=200
+            fps_all, pads, (x0, y0, x1, y1), locked_refs=relaxed_locks, margin_mm=part_margin_mm * 0.5, edge_mm=0.35, max_iters=200
         )
 
     # Step 12: 4-angle HPWL orientation optimization (only accepts rotation if conflict-free!)

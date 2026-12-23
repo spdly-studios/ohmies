@@ -9,7 +9,7 @@ import logging
 import os
 from typing import Dict, List, Optional, Tuple
 
-from .models import BoardModel, Footprint, Pad, Track, Via
+from .models import BoardModel, CopperPourZone, Footprint, KeepoutZone, Pad, Track, Via
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +260,40 @@ def read_board_via_ipc(kboard) -> BoardModel:
         except Exception:
             continue
 
+    # Read real KiCad rule-area / keepout zones
+    keepouts: List[KeepoutZone] = []
+    try:
+        for kz in kboard.get_zones():
+            if not getattr(kz, "is_rule_area", False):
+                continue
+            ras = getattr(kz, "rule_area_settings", None)
+            pts: List[Tuple[float, float]] = []
+            outline = getattr(kz, "outline", None)
+            if outline is not None and hasattr(outline, "outline"):
+                for node in outline.outline:
+                    if hasattr(node, "point"):
+                        pts.append((_safe_to_mm(node.point.x), _safe_to_mm(node.point.y)))
+            if not pts:
+                continue
+            lyrs = []
+            for lid in getattr(kz, "layers", []):
+                try:
+                    lyrs.append(str(kboard.get_layer_name(lid)))
+                except Exception:
+                    continue
+            keepouts.append(KeepoutZone(
+                name=str(getattr(kz, "name", "") or "Keepout"),
+                layers=lyrs or ["*.Cu"],
+                points_mm=pts,
+                no_tracks=bool(getattr(ras, "keepout_tracks", True)) if ras else True,
+                no_vias=bool(getattr(ras, "keepout_vias", True)) if ras else True,
+                no_pads=bool(getattr(ras, "keepout_pads", True)) if ras else True,
+                no_copper_pour=bool(getattr(ras, "keepout_copper", True)) if ras else True,
+                no_footprints=bool(getattr(ras, "keepout_footprints", True)) if ras else True,
+            ))
+    except Exception as exc:
+        logger.debug("Skipping keepout read: %s", exc)
+
     return BoardModel(
         name=str(getattr(kboard, "name", "KiCad_Board")),
         width_mm=round(bw, 3),
@@ -273,6 +307,7 @@ def read_board_via_ipc(kboard) -> BoardModel:
         footprints=footprints,
         tracks=tracks,
         vias=vias,
+        keepouts=keepouts,
         metadata={"api": "ipc"},
     )
 
@@ -324,6 +359,55 @@ def apply_routes_via_ipc(
     except Exception:
         kboard.drop_commit(commit)
         raise
+
+
+def apply_copper_pours_via_ipc(kboard, pours: List[CopperPourZone], replace_viapath_pours: bool = True) -> int:
+    """Create and refill GND/Power copper pour zones live in KiCad 10."""
+    from kipy.board_types import Zone as KZone
+    from kipy.geometry import PolyLine, PolyLineNode, PolygonWithHoles, Vector2
+    from kipy.proto.board.board_types_pb2 import ZoneType
+    from kipy.util.units import from_mm
+
+    nets_by_name = {str(n.name): n for n in kboard.get_nets()}
+    commit = kboard.begin_commit()
+    try:
+        if replace_viapath_pours:
+            old = [z for z in kboard.get_zones() if str(getattr(z, "name", "")).startswith("ViaPath_")]
+            if old:
+                kboard.remove_items(old)
+
+        to_create = []
+        for p in pours:
+            kz = KZone()
+            kz.type = ZoneType.ZT_COPPER
+            kz.name = p.name
+            kz.layers = [kboard.get_layer_by_name(p.layer)]
+            if p.net_name in nets_by_name:
+                kz.net = nets_by_name[p.net_name]
+            kz.clearance = from_mm(p.clearance_mm)
+            kz.min_thickness = from_mm(p.min_thickness_mm)
+            kz.priority = int(p.priority)
+            pl = PolyLine()
+            pl.closed = True
+            for x, y in p.points_mm:
+                pl.append(PolyLineNode.from_point(Vector2.from_xy(from_mm(x), from_mm(y))))
+            pwh = PolygonWithHoles()
+            pwh.outline = pl
+            kz.outline = pwh
+            to_create.append(kz)
+
+        if to_create:
+            kboard.create_items(to_create)
+        kboard.push_commit(commit, "ViaPath Copper Pour")
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+
+    try:
+        kboard.refill_zones()
+    except Exception:
+        pass
+    return len(pours)
 
 
 def apply_silkscreen_via_ipc(kboard, placements) -> int:

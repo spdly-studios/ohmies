@@ -14,9 +14,10 @@ import wx
 import wx.grid
 
 from ..adaptive_advisor import apply_adaptive_profile, format_adaptive_profile_text
+from ..copper_pour import generate_copper_pours
 from ..design_rules_db import DESIGN_GUIDELINES, get_wire_profile, summary_guidelines_text
 from ..gpu_backend import ComputeBackend
-from ..kicad_sexpr import save_placed_kicad_pcb, save_routed_kicad_pcb
+from ..kicad_sexpr import save_copper_pours_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
 from ..models import BoardModel, DesignRules, Footprint, RoutingStats, SIReport, Stackup, Track, Via
 from ..net_classifier import classify_nets
 from ..placer import auto_place_board
@@ -55,6 +56,7 @@ class ViaPathDialog(wx.Dialog):
         apply_callback: Optional[Callable[[List[Track], List[Via]], Tuple[int, int]]] = None,
         place_callback: Optional[Callable[[List[Footprint]], int]] = None,
         silk_callback: Optional[Callable[[List[SilkscreenPlacement]], int]] = None,
+        pour_callback: Optional[Callable[[list], int]] = None,
         mode_label: str = "",
     ):
         super().__init__(
@@ -70,6 +72,7 @@ class ViaPathDialog(wx.Dialog):
         self.apply_callback = apply_callback
         self.place_callback = place_callback
         self.silk_callback = silk_callback
+        self.pour_callback = pour_callback
         self._did_auto_place = False
         self._silk_placements: List[SilkscreenPlacement] = []
         # Initialize GPU backend lazily off the UI thread so ViaPath opens instantaneously
@@ -234,14 +237,16 @@ class ViaPathDialog(wx.Dialog):
 
         card_act = CardPanel(top_pane, padding=10)
         self.btn_reclassify = PillButton(card_act, label="Re-classify nets")
+        self.btn_pour = PillButton(card_act, label="Copper pour")
         self.btn_silk = PillButton(card_act, label="Place silkscreen")
         self.btn_si = PillButton(card_act, label="Analyze SI")
         self.btn_drc = PillButton(card_act, label="Run KiCad DRC")
         self.btn_bench = PillButton(card_act, label="Benchmark GPU")
-        card_act.add(self.btn_reclassify, 0, wx.EXPAND | wx.BOTTOM, 6)
-        card_act.add(self.btn_silk, 0, wx.EXPAND | wx.BOTTOM, 6)
-        card_act.add(self.btn_si, 0, wx.EXPAND | wx.BOTTOM, 6)
-        card_act.add(self.btn_drc, 0, wx.EXPAND | wx.BOTTOM, 6)
+        card_act.add(self.btn_reclassify, 0, wx.EXPAND | wx.BOTTOM, 5)
+        card_act.add(self.btn_pour, 0, wx.EXPAND | wx.BOTTOM, 5)
+        card_act.add(self.btn_silk, 0, wx.EXPAND | wx.BOTTOM, 5)
+        card_act.add(self.btn_si, 0, wx.EXPAND | wx.BOTTOM, 5)
+        card_act.add(self.btn_drc, 0, wx.EXPAND | wx.BOTTOM, 5)
         card_act.add(self.btn_bench, 0, wx.EXPAND)
         rail.Add(card_act, 0, wx.EXPAND)
         rail.AddStretchSpacer()
@@ -330,6 +335,7 @@ class ViaPathDialog(wx.Dialog):
         self.btn_apply.Bind(wx.EVT_BUTTON, self._on_apply)
         self.btn_close.Bind(wx.EVT_BUTTON, lambda e: self.EndModal(wx.ID_CLOSE))
         self.btn_reclassify.Bind(wx.EVT_BUTTON, self._on_reclassify)
+        self.btn_pour.Bind(wx.EVT_BUTTON, self._on_copper_pour)
         self.btn_silk.Bind(wx.EVT_BUTTON, self._on_place_silk)
         self.btn_si.Bind(wx.EVT_BUTTON, self._on_analyze_si)
         self.btn_drc.Bind(wx.EVT_BUTTON, self._on_run_drc)
@@ -666,6 +672,14 @@ class ViaPathDialog(wx.Dialog):
         self.notebook.SetSelection(2)
         self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
 
+    def _on_copper_pour(self, evt) -> None:
+        cpstats = generate_copper_pours(self.board, self.stackup)
+        self.canvas.Refresh(False)
+        if cpstats.zones_created:
+            self.lbl_status.SetLabel(f"Copper pour: {cpstats.zones_created} zone(s) on {', '.join(cpstats.layers_poured)}")
+        else:
+            self.lbl_status.SetLabel("No GND net found for copper pour.")
+
     def _on_place_silk(self, evt) -> None:
         self.btn_silk.Enable(False)
         self.lbl_status.SetLabel("Placing silkscreen...")
@@ -726,17 +740,20 @@ class ViaPathDialog(wx.Dialog):
                 )
                 tracks, vias, stats = router.route()
 
-                wx.CallAfter(self._on_progress, "4/4 Placing silkscreen & auditing...", 0.90)
+                wx.CallAfter(self._on_progress, "4/5 Generating copper pours...", 0.86)
+                cpstats = generate_copper_pours(self.board, self.stackup)
+
+                wx.CallAfter(self._on_progress, "5/5 Placing silkscreen & auditing...", 0.92)
                 sstats = place_silkscreen(self.board)
                 report = analyze_signal_integrity(self.board, self.stackup, self.rules)
                 audit = audit_board_standards(self.board, self.stackup, self.rules)
-                wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, sstats, report, prof, audit)
+                wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit)
             except Exception as exc:
                 wx.CallAfter(self._on_route_error, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_full_flow_done(self, pstats, tracks, vias, stats, sstats, report, prof, audit) -> None:
+    def _on_full_flow_done(self, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit) -> None:
         if not self or self.IsBeingDeleted():
             return
         self._routing_busy = False
@@ -766,7 +783,7 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_status.SetLabel(
             f"Placed {pstats.components_placed} ({pstats.overlaps_remaining} ov, {pstats.drill_conflicts_remaining} drill) · "
             f"Routed {stats.routed_connections}/{stats.total_connections} ({stats.total_vias} vias) · "
-            f"Silk {sstats.clean_labels}/{sstats.labels_placed} · "
+            f"Pour {cpstats.zones_created} · Silk {sstats.clean_labels}/{sstats.labels_placed} · "
             f"SI {report.score}/100 · Standards {audit.overall_score}/100"
         )
 
@@ -783,6 +800,9 @@ class ViaPathDialog(wx.Dialog):
                         msg_parts.append(f"moved {np_cnt} footprints")
                     nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
                     msg_parts.append(f"committed {nt} segments and {nv} vias")
+                    if self.board.copper_pours and self.pour_callback is not None:
+                        nz = self.pour_callback(self.board.copper_pours)
+                        msg_parts.append(f"poured {nz} copper zone(s)")
                     if self._silk_placements and self.silk_callback is not None:
                         ns = self.silk_callback(self._silk_placements)
                         msg_parts.append(f"placed {ns} silkscreen labels")
@@ -791,6 +811,8 @@ class ViaPathDialog(wx.Dialog):
                     if self._did_auto_place:
                         save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
                     save_routed_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.tracks, self.board.vias)
+                    if self.board.copper_pours:
+                        save_copper_pours_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.copper_pours)
                     summary = f"saved {self.board.source_path}"
                 else:
                     summary = "nothing to apply"

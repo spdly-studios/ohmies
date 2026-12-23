@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import List, Tuple
 
-from .models import BoardModel, Footprint, Pad, Track, Via
+from .models import BoardModel, CopperPourZone, Footprint, KeepoutZone, Pad, Track, Via
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +164,35 @@ def read_board_via_swig(pboard) -> BoardModel:
                 width_mm=float(to_mm(item.GetWidth())),
             ))
 
+    # Read keepout / rule-area zones
+    keepouts: List[KeepoutZone] = []
+    try:
+        for z in pboard.Zones():
+            if not z.GetIsRuleArea():
+                continue
+            ls = z.GetLayerSet()
+            lyrs = [pboard.GetLayerName(lid) for lid in ls.CuStack()]
+            ol = z.Outline()
+            pts = []
+            if ol.OutlineCount() > 0:
+                chain = ol.Outline(0)
+                for idx in range(chain.PointCount()):
+                    pt = chain.CPoint(idx)
+                    pts.append((float(to_mm(pt.x)), float(to_mm(pt.y))))
+            if pts:
+                keepouts.append(KeepoutZone(
+                    name=str(z.GetZoneName() or "Keepout"),
+                    layers=lyrs or ["*.Cu"],
+                    points_mm=pts,
+                    no_tracks=bool(z.GetDoNotAllowTracks()),
+                    no_vias=bool(z.GetDoNotAllowVias()),
+                    no_pads=bool(z.GetDoNotAllowPads()),
+                    no_copper_pour=bool(z.GetDoNotAllowCopperPour()),
+                    no_footprints=bool(z.GetDoNotAllowFootprints()),
+                ))
+    except Exception:
+        pass
+
     fname = str(pboard.GetFileName()) if pboard.GetFileName() else ""
     name = Path(fname).stem if fname else "KiCad_Board"
     return BoardModel(
@@ -179,6 +208,7 @@ def read_board_via_swig(pboard) -> BoardModel:
         footprints=footprints,
         tracks=tracks,
         vias=vias,
+        keepouts=keepouts,
         source_path=fname or None,
         metadata={"api": "swig"},
     )
@@ -224,6 +254,36 @@ def apply_routes_via_swig(
 
     pcbnew.Refresh()
     return len(tracks), len(vias)
+
+
+def apply_copper_pours_via_swig(pboard, pours: List[CopperPourZone]) -> int:
+    """Create and fill GND/Power copper pour zones in legacy SWIG."""
+    import pcbnew
+
+    net_codes = {str(ni.GetNetname()): int(c) for c, ni in pboard.GetNetsByNetcode().items()}
+    for old_z in list(pboard.Zones()):
+        if str(old_z.GetZoneName()).startswith("ViaPath_"):
+            pboard.Remove(old_z)
+
+    for p in pours:
+        z = pcbnew.ZONE(pboard)
+        z.SetZoneName(p.name)
+        z.SetLayer(pboard.GetLayerID(p.layer))
+        if p.net_name in net_codes:
+            z.SetNetCode(net_codes[p.net_name])
+        z.SetLocalClearance(pcbnew.FromMM(p.clearance_mm))
+        z.SetMinThickness(pcbnew.FromMM(p.min_thickness_mm))
+        z.SetAssignedPriority(p.priority)
+        ol = z.Outline()
+        ol.NewOutline()
+        for x, y in p.points_mm:
+            ol.Append(pcbnew.FromMM(x), pcbnew.FromMM(y))
+        pboard.Add(z)
+
+    filler = pcbnew.ZONE_FILLER(pboard)
+    filler.Fill(pboard.Zones())
+    pcbnew.Refresh()
+    return len(pours)
 
 
 def apply_silkscreen_via_swig(pboard, placements) -> int:

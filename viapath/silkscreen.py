@@ -87,6 +87,9 @@ def place_silkscreen(
     for v in board.vias:
         hr = max(v.diameter_mm, v.drill_mm) * 0.5 + 0.15
         obstacles.append((v.x_mm - hr, v.y_mm - hr, v.x_mm + hr, v.y_mm + hr))
+    for ko in board.keepouts:
+        if len(ko.points_mm) >= 3:
+            obstacles.append(ko.bbox())
 
     # Build footprint list (synthesize if empty)
     fps: List[Footprint] = list(board.footprints)

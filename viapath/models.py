@@ -226,6 +226,43 @@ class Zone:
 
 
 @dataclass
+class KeepoutZone:
+    """KiCad rule-area / keepout zone restricting tracks, vias, pads, footprints, or pours."""
+    name: str = ""
+    layers: List[str] = field(default_factory=lambda: ["*.Cu"])
+    points_mm: List[Tuple[float, float]] = field(default_factory=list)
+    no_tracks: bool = True
+    no_vias: bool = True
+    no_pads: bool = True
+    no_copper_pour: bool = True
+    no_footprints: bool = True
+
+    def applies_to_layer(self, layer_name: str) -> bool:
+        return "*.Cu" in self.layers or layer_name in self.layers or not self.layers
+
+    def bbox(self) -> Tuple[float, float, float, float]:
+        if not self.points_mm:
+            return (0.0, 0.0, 0.0, 0.0)
+        xs = [p[0] for p in self.points_mm]
+        ys = [p[1] for p in self.points_mm]
+        return (min(xs), min(ys), max(xs), max(ys))
+
+
+@dataclass
+class CopperPourZone:
+    """Generated GND/Power copper pour zone to commit and fill in KiCad."""
+    net_name: str
+    layer: str
+    points_mm: List[Tuple[float, float]]
+    clearance_mm: float = 0.30
+    min_thickness_mm: float = 0.25
+    thermal_gap_mm: float = 0.40
+    thermal_bridge_mm: float = 0.40
+    priority: int = 0
+    name: str = ""
+
+
+@dataclass
 class Footprint:
     """Component footprint position, rotation, exact courtyard bbox, and semantic role."""
     ref: str
@@ -309,6 +346,8 @@ class BoardModel:
     tracks: List[Track] = field(default_factory=list)
     vias: List[Via] = field(default_factory=list)
     zones: List[Zone] = field(default_factory=list)
+    keepouts: List[KeepoutZone] = field(default_factory=list)
+    copper_pours: List[CopperPourZone] = field(default_factory=list)
     net_rules: Dict[str, NetRule] = field(default_factory=dict)
     source_path: Optional[str] = None
     metadata: Dict[str, str] = field(default_factory=dict)

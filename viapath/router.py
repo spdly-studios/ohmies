@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
+from .copper_pour import rasterize_polygon_mask
 from .gpu_backend import ComputeBackend
 from .router_accel import (
     build_obstacle_and_proximity_parallel,
@@ -136,6 +137,8 @@ class ViaPathRouter:
         self._net_to_id: Dict[str, int] = {"": 0}
         self._id_to_net: Dict[int, str] = {0: ""}
         self._edge_mask = np.zeros((self.ny, self.nx), dtype=bool)
+        self._keepout_track_mask = np.zeros((self.nz, self.ny, self.nx), dtype=bool)
+        self._keepout_via_mask = np.zeros((self.nz, self.ny, self.nx), dtype=bool)
         self._history = np.zeros((self.nz, self.ny, self.nx), dtype=np.float32)
 
         # Cross-layer H/V routing discipline on 2L-4L
@@ -192,6 +195,18 @@ class ViaPathRouter:
         self._edge_mask[:, :edge_cells] = True
         self._edge_mask[:, -edge_cells:] = True
 
+        # Rasterize KiCad keepout / rule-area zones onto affected layers
+        for ko in self.board.keepouts:
+            if len(ko.points_mm) < 3:
+                continue
+            mask = rasterize_polygon_mask(ko.points_mm, self.x0, self.y0, self.step, self.nx, self.ny)
+            if ko.no_vias:
+                self._keepout_via_mask |= mask[np.newaxis, :, :]
+            if ko.no_tracks:
+                for z, lname in enumerate(self.layer_names):
+                    if ko.applies_to_layer(lname):
+                        self._keepout_track_mask[z] |= mask
+
         for pad in self.board.pads:
             nid = self._net_id(pad.net_name) if pad.net_name else -1
             rad = math.radians(pad.angle_deg)
@@ -238,9 +253,12 @@ class ViaPathRouter:
         min_sep_mm = half_w + clearance_mm + max(0.06, self.step * 0.55)
         iso_mult = max(self.rules.crosstalk_spacing_multiplier, iso_mult_w)
         si_sep_mm = min_sep_mm + max(trace_width_mm, 0.22) * (iso_mult - 1.0)
-        return build_obstacle_and_proximity_parallel(
+        blocked, proximity = build_obstacle_and_proximity_parallel(
             copper_grid, self._edge_mask, nid, self.step, min_sep_mm, si_sep_mm
         )
+        if np.any(self._keepout_track_mask):
+            blocked |= self._keepout_track_mask
+        return blocked, proximity
 
     def _build_mst_connections(self, pads: List[Pad]) -> List[Tuple[Pad, Pad]]:
         if len(pads) < 2:
@@ -403,7 +421,12 @@ class ViaPathRouter:
             if self.allow_vias:
                 for dz in (-1, 1):
                     nz = z + dz
-                    if 0 <= nz < self.nz and not blocked[nz, y, x] and (nz, y, x) not in visited:
+                    if (
+                        0 <= nz < self.nz
+                        and not blocked[nz, y, x]
+                        and not self._keepout_via_mask[nz, y, x]
+                        and (nz, y, x) not in visited
+                    ):
                         nd = float(dist_field[nz, y, x])
                         if nd + via_cost_cells * 0.5 < cur_d and nd < best_score:
                             best_score = nd

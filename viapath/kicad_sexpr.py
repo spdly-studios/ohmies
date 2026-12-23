@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
-from .models import BoardModel, Footprint, Pad, Track, Via
+from .models import BoardModel, CopperPourZone, Footprint, KeepoutZone, Pad, Track, Via
 
 # Minimal fast S-expression tokenizer/parser
 _TOKEN_RE = re.compile(r'\(|\)|"(?:\\.|[^"\\])*"|[^\s()]+')
@@ -285,6 +285,53 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                 end_layer=str(ly_n[2]) if ly_n and len(ly_n) >= 3 else cu_layer_names[-1],
             ))
 
+    # Rule-area / keepout zones
+    keepouts: List[KeepoutZone] = []
+    for zn in _find_all(root, "zone"):
+        ko = _find_one(zn, "keepout")
+        if ko is None:
+            continue
+        def _is_blocked(tag: str) -> bool:
+            n = _find_one(ko, tag)
+            return bool(n and len(n) >= 2 and str(n[1]) == "not_allowed")
+
+        layers_list: List[str] = []
+        ln = _find_one(zn, "layer")
+        if ln and len(ln) >= 2:
+            layers_list = [str(ln[1])]
+        lns = _find_one(zn, "layers")
+        if lns and len(lns) >= 2:
+            layers_list = [str(x) for x in lns[1:]]
+        # Normalize KiCad wildcard F&B.Cu
+        norm_layers: List[str] = []
+        for lyr in layers_list:
+            if lyr == "F&B.Cu":
+                norm_layers.extend(["F.Cu", "B.Cu"])
+            else:
+                norm_layers.append(lyr)
+
+        pts: List[Tuple[float, float]] = []
+        poly_n = _find_one(zn, "polygon")
+        if poly_n:
+            pts_n = _find_one(poly_n, "pts")
+            if pts_n:
+                for xy in _find_all(pts_n, "xy"):
+                    if len(xy) >= 3:
+                        pts.append((_to_float(xy[1]), _to_float(xy[2])))
+
+        name_n = _find_one(zn, "name")
+        if pts:
+            keepouts.append(KeepoutZone(
+                name=str(name_n[1]) if name_n and len(name_n) >= 2 else "Keepout",
+                layers=norm_layers or ["*.Cu"],
+                points_mm=pts,
+                no_tracks=_is_blocked("tracks"),
+                no_vias=_is_blocked("vias"),
+                no_pads=_is_blocked("pads"),
+                no_copper_pour=_is_blocked("copperpour"),
+                no_footprints=_is_blocked("footprints"),
+            ))
+
     # Board bounds
     if edge_pts:
         xs = [p[0] for p in edge_pts]
@@ -315,6 +362,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         footprints=footprints,
         tracks=tracks,
         vias=vias,
+        keepouts=keepouts,
         source_path=str(pcb_path),
     )
 
@@ -446,4 +494,46 @@ def save_placed_kicad_pcb(
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return dst
+
+
+def save_copper_pours_kicad_pcb(
+    source_path: str | Path,
+    dest_path: str | Path,
+    board: BoardModel,
+    pours: List[CopperPourZone],
+) -> Path:
+    """Append GND/Power copper pour (zone ...) definitions into a KiCad 10 .kicad_pcb file."""
+    src = Path(source_path)
+    dst = Path(dest_path)
+    text = src.read_text(encoding="utf-8")
+    net_codes = dict(board.nets)
+
+    blocks: List[str] = []
+    for p in pours:
+        nc = net_codes.get(p.net_name, 0)
+        pts_str = " ".join(f"(xy {x:.4f} {y:.4f})" for x, y in p.points_mm)
+        blocks.append(
+            f'\t(zone\n'
+            f'\t\t(net {nc})\n'
+            f'\t\t(net_name "{p.net_name}")\n'
+            f'\t\t(layer "{p.layer}")\n'
+            f'\t\t(uuid "{uuid.uuid4()}")\n'
+            f'\t\t(name "{p.name}")\n'
+            f'\t\t(hatch edge 0.5)\n'
+            f'\t\t(priority {p.priority})\n'
+            f'\t\t(connect_pads (clearance {p.clearance_mm:.4f}))\n'
+            f'\t\t(min_thickness {p.min_thickness_mm:.4f})\n'
+            f'\t\t(filled_areas_thickness no)\n'
+            f'\t\t(fill yes (thermal_gap {p.thermal_gap_mm:.4f}) (thermal_bridge_width {p.thermal_bridge_mm:.4f}))\n'
+            f'\t\t(polygon (pts {pts_str}))\n'
+            f'\t)'
+        )
+
+    last_paren = text.rfind(")")
+    if last_paren == -1:
+        raise ValueError(f"Malformed kicad_pcb file: {src}")
+    new_text = text[:last_paren].rstrip() + "\n" + "\n".join(blocks) + "\n)\n"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(new_text, encoding="utf-8")
     return dst

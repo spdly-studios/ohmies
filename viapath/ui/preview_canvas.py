@@ -259,6 +259,37 @@ class BoardPreviewCanvas(wx.Panel):
         dc.DrawText(f"{bw_mm:.1f} mm", int((sx0 + sx1) * 0.5 - 20), int(sy0 - 16))
         dc.DrawText(f"{bh_mm:.1f} mm", int(sx0 + 4), int(sy1 + 5))
 
+        # Copper pour outlines (subtle tinted fill)
+        for cp in self.board.copper_pours:
+            if cp.layer not in self.visible_layers or len(cp.points_mm) < 3:
+                continue
+            pts_scr = [self._to_screen(x, y) for x, y in cp.points_mm]
+            path = gc.CreatePath()
+            path.MoveToPoint(*pts_scr[0])
+            for pt in pts_scr[1:]:
+                path.AddLineToPoint(*pt)
+            path.CloseSubpath()
+            is_gnd = "GND" in cp.net_name.upper() or "VSS" in cp.net_name.upper()
+            fill_c = wx.Colour(56, 224, 160, 22) if is_gnd else wx.Colour(255, 160, 64, 20)
+            edge_c = wx.Colour(56, 224, 160, 110) if is_gnd else wx.Colour(255, 160, 64, 110)
+            gc.SetBrush(wx.Brush(fill_c))
+            gc.SetPen(wx.Pen(edge_c, 1, wx.PENSTYLE_SHORT_DASH))
+            gc.DrawPath(path)
+
+        # Keepout / rule-area zones (amber translucent hatched indicator)
+        for ko in self.board.keepouts:
+            if len(ko.points_mm) < 3:
+                continue
+            pts_scr = [self._to_screen(x, y) for x, y in ko.points_mm]
+            path = gc.CreatePath()
+            path.MoveToPoint(*pts_scr[0])
+            for pt in pts_scr[1:]:
+                path.AddLineToPoint(*pt)
+            path.CloseSubpath()
+            gc.SetBrush(wx.Brush(wx.Colour(251, 113, 133, 45), wx.BRUSHSTYLE_BDIAGONAL_HATCH))
+            gc.SetPen(wx.Pen(wx.Colour(251, 113, 133, 190), 1.5, wx.PENSTYLE_SHORT_DASH))
+            gc.DrawPath(path)
+
         # Ratsnest (shown when unrouted or toggled on with no tracks)
         if self.show_ratsnest and not self.board.tracks:
             gc.SetPen(wx.Pen(wx.Colour(120, 140, 170, 115), 1))
