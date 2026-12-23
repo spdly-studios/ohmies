@@ -11,6 +11,7 @@ Optimized for NVIDIA GeForce RTX 5060 (Vulkan/D3D12 via WGPU):
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
@@ -270,6 +271,7 @@ class ComputeBackend:
         self._wave_pools: Dict[Tuple[int, int, int], _WaveBufferPool] = {}
         self._cost_pools: Dict[Tuple[int, int, int], _CostBufferPool] = {}
         self._last_kernel_ms = 0.0
+        self._lock = threading.RLock()
         self.buffer_reuses = 0
         self.total_sweeps = 0
 
@@ -358,37 +360,38 @@ class ComputeBackend:
                 + hist_weight * history
             ).astype(np.float32, copy=False)
 
-        t0 = time.perf_counter()
-        device = self._device
-        shape = proximity_pen.shape
-        if shape not in self._cost_pools:
-            self._cost_pools[shape] = _CostBufferPool(self._wgpu, device, self._cost_pipeline, shape)
-        else:
-            self.buffer_reuses += 1
-        pool = self._cost_pools[shape]
+        with self._lock:
+            t0 = time.perf_counter()
+            device = self._device
+            shape = proximity_pen.shape
+            if shape not in self._cost_pools:
+                self._cost_pools[shape] = _CostBufferPool(self._wgpu, device, self._cost_pipeline, shape)
+            else:
+                self.buffer_reuses += 1
+            pool = self._cost_pools[shape]
 
-        device.queue.write_buffer(pool.p_buf, 0, np.ascontiguousarray(proximity_pen, dtype=np.float32))
-        device.queue.write_buffer(pool.c_buf, 0, np.ascontiguousarray(congestion, dtype=np.float32))
-        device.queue.write_buffer(pool.h_buf, 0, np.ascontiguousarray(history, dtype=np.float32))
-        device.queue.write_buffer(pool.l_buf, 0, np.ascontiguousarray(layer_base, dtype=np.float32))
-        params_data = np.array(
-            [np.uint32(pool.total).view(np.float32), np.float32(si_weight), np.float32(cong_weight), np.float32(hist_weight)],
-            dtype=np.float32,
-        )
-        device.queue.write_buffer(pool.u_buf, 0, params_data)
+            device.queue.write_buffer(pool.p_buf, 0, np.ascontiguousarray(proximity_pen, dtype=np.float32))
+            device.queue.write_buffer(pool.c_buf, 0, np.ascontiguousarray(congestion, dtype=np.float32))
+            device.queue.write_buffer(pool.h_buf, 0, np.ascontiguousarray(history, dtype=np.float32))
+            device.queue.write_buffer(pool.l_buf, 0, np.ascontiguousarray(layer_base, dtype=np.float32))
+            params_data = np.array(
+                [np.uint32(pool.total).view(np.float32), np.float32(si_weight), np.float32(cong_weight), np.float32(hist_weight)],
+                dtype=np.float32,
+            )
+            device.queue.write_buffer(pool.u_buf, 0, params_data)
 
-        enc = device.create_command_encoder()
-        pass_enc = enc.begin_compute_pass()
-        pass_enc.set_pipeline(self._cost_pipeline)
-        pass_enc.set_bind_group(0, pool.bg)
-        pass_enc.dispatch_workgroups((pool.total + 255) // 256, 1, 1)
-        pass_enc.end()
-        device.queue.submit([enc.finish()])
+            enc = device.create_command_encoder()
+            pass_enc = enc.begin_compute_pass()
+            pass_enc.set_pipeline(self._cost_pipeline)
+            pass_enc.set_bind_group(0, pool.bg)
+            pass_enc.dispatch_workgroups((pool.total + 255) // 256, 1, 1)
+            pass_enc.end()
+            device.queue.submit([enc.finish()])
 
-        raw = device.queue.read_buffer(pool.out_buf)
-        result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
-        self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
-        return result
+            raw = device.queue.read_buffer(pool.out_buf)
+            result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
+            self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
+            return result
 
     def compute_distance_field(
         self,
@@ -443,69 +446,69 @@ class ComputeBackend:
         max_sweeps: int,
         check_interval: int,
     ) -> Tuple[np.ndarray, int]:
-        t0 = time.perf_counter()
-        device = self._device
-        shape = dist_init.shape
-        layers, height, width = shape
+        with self._lock:
+            t0 = time.perf_counter()
+            device = self._device
+            shape = dist_init.shape
+            layers, height, width = shape
 
-        if shape not in self._wave_pools:
-            self._wave_pools[shape] = _WaveBufferPool(self._wgpu, device, self._wave_pipeline, shape)
-        else:
-            self.buffer_reuses += 1
-        pool = self._wave_pools[shape]
+            if shape not in self._wave_pools:
+                self._wave_pools[shape] = _WaveBufferPool(self._wgpu, device, self._wave_pipeline, shape)
+            else:
+                self.buffer_reuses += 1
+            pool = self._wave_pools[shape]
 
-        d_init = np.ascontiguousarray(dist_init, dtype=np.float32)
-        device.queue.write_buffer(pool.buf_a, 0, d_init)
-        device.queue.write_buffer(pool.buf_b, 0, d_init)
-        device.queue.write_buffer(pool.cost_buf, 0, np.ascontiguousarray(cost_grid, dtype=np.float32))
-        device.queue.write_buffer(pool.blk_buf, 0, np.ascontiguousarray(blocked.astype(np.uint32)))
-        dp_flat = np.ascontiguousarray(dir_penalties.astype(np.float32).reshape(-1))
-        device.queue.write_buffer(pool.dp_buf, 0, dp_flat)
+            d_init = np.ascontiguousarray(dist_init, dtype=np.float32)
+            device.queue.write_buffer(pool.buf_a, 0, d_init)
+            device.queue.write_buffer(pool.buf_b, 0, d_init)
+            device.queue.write_buffer(pool.cost_buf, 0, np.ascontiguousarray(cost_grid, dtype=np.float32))
+            device.queue.write_buffer(pool.blk_buf, 0, np.ascontiguousarray(blocked.astype(np.uint32)))
+            dp_flat = np.ascontiguousarray(dir_penalties.astype(np.float32).reshape(-1))
+            device.queue.write_buffer(pool.dp_buf, 0, dp_flat)
 
-        params_buf = np.empty(8, dtype=np.uint32)
-        params_buf[0] = width
-        params_buf[1] = height
-        params_buf[2] = layers
-        params_buf[3] = 1 if (allow_vias and layers > 1) else 0
-        pf = params_buf.view(np.float32)
-        pf[4] = np.float32(via_cost)
-        pf[5] = np.float32(1.0)
-        pf[6] = np.float32(1.0)
-        pf[7] = np.float32(1.4142135)
-        device.queue.write_buffer(pool.u_buf, 0, params_buf)
+            params_buf = np.empty(8, dtype=np.uint32)
+            params_buf[0] = width
+            params_buf[1] = height
+            params_buf[2] = layers
+            params_buf[3] = 1 if (allow_vias and layers > 1) else 0
+            pf = params_buf.view(np.float32)
+            pf[4] = np.float32(via_cost)
+            pf[5] = np.float32(1.0)
+            pf[6] = np.float32(1.0)
+            pf[7] = np.float32(1.4142135)
+            device.queue.write_buffer(pool.u_buf, 0, params_buf)
 
-        # Warp-aligned workgroup dispatch (32x8x1)
-        gx = (width + 31) // 32
-        gy = (height + 7) // 8
-        gz = layers
+            gx = (width + 31) // 32
+            gy = (height + 7) // 8
+            gz = layers
 
-        sweeps_done = 0
-        out_is_a = True
-        zero_u32 = np.array([0], dtype=np.uint32)
+            sweeps_done = 0
+            out_is_a = True
+            zero_u32 = np.array([0], dtype=np.uint32)
 
-        while sweeps_done < max_sweeps:
-            batch = min(check_interval, max_sweeps - sweeps_done)
-            device.queue.write_buffer(pool.changed_buf, 0, zero_u32)
-            enc = device.create_command_encoder()
-            pass_enc = enc.begin_compute_pass()
-            pass_enc.set_pipeline(self._wave_pipeline)
-            for _ in range(batch):
-                pass_enc.set_bind_group(0, pool.bg_ab if out_is_a else pool.bg_ba)
-                pass_enc.dispatch_workgroups(gx, gy, gz)
-                out_is_a = not out_is_a
-                sweeps_done += 1
-            pass_enc.end()
-            device.queue.submit([enc.finish()])
+            while sweeps_done < max_sweeps:
+                batch = min(check_interval, max_sweeps - sweeps_done)
+                device.queue.write_buffer(pool.changed_buf, 0, zero_u32)
+                enc = device.create_command_encoder()
+                pass_enc = enc.begin_compute_pass()
+                pass_enc.set_pipeline(self._wave_pipeline)
+                for _ in range(batch):
+                    pass_enc.set_bind_group(0, pool.bg_ab if out_is_a else pool.bg_ba)
+                    pass_enc.dispatch_workgroups(gx, gy, gz)
+                    out_is_a = not out_is_a
+                    sweeps_done += 1
+                pass_enc.end()
+                device.queue.submit([enc.finish()])
 
-            if np.frombuffer(device.queue.read_buffer(pool.changed_buf), dtype=np.uint32)[0] == 0:
-                break
+                if np.frombuffer(device.queue.read_buffer(pool.changed_buf), dtype=np.uint32)[0] == 0:
+                    break
 
-        final_buf = pool.buf_a if out_is_a else pool.buf_b
-        raw = device.queue.read_buffer(final_buf)
-        result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
-        self.total_sweeps += sweeps_done
-        self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
-        return result, sweeps_done
+            final_buf = pool.buf_a if out_is_a else pool.buf_b
+            raw = device.queue.read_buffer(final_buf)
+            result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
+            self.total_sweeps += sweeps_done
+            self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
+            return result, sweeps_done
 
     def _distance_field_cpu(
         self,

@@ -287,7 +287,7 @@ class BoardPreviewCanvas(wx.Panel):
                 path.AddLineToPoint(*pt)
             path.CloseSubpath()
             gc.SetBrush(wx.Brush(wx.Colour(251, 113, 133, 45), wx.BRUSHSTYLE_BDIAGONAL_HATCH))
-            gc.SetPen(wx.Pen(wx.Colour(251, 113, 133, 190), 1.5, wx.PENSTYLE_SHORT_DASH))
+            gc.SetPen(wx.Pen(wx.Colour(251, 113, 133, 190), 2, wx.PENSTYLE_SHORT_DASH))
             gc.DrawPath(path)
 
         # Ratsnest (shown when unrouted or toggled on with no tracks)
@@ -349,7 +349,7 @@ class BoardPreviewCanvas(wx.Panel):
                     ref_centers[pad.ref] = (ox + px, oy + py, cnt + 1)
                 if pad.pad_type == "np_thru_hole":
                     gc.SetBrush(wx.Brush(BG_CANVAS))
-                    gc.SetPen(wx.Pen(wx.Colour(148, 163, 184), 1.5))
+                    gc.SetPen(wx.Pen(wx.Colour(148, 163, 184), 2))
                     gc.DrawEllipse(px - pw * 0.5, py - ph * 0.5, pw, ph)
                 elif pad.is_through_hole:
                     gc.SetBrush(wx.Brush(wx.Colour(220, 184, 92)))
