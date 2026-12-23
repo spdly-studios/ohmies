@@ -68,7 +68,10 @@ class ViaPathDialog(wx.Dialog):
         self.apply_callback = apply_callback
         self.place_callback = place_callback
         self._did_auto_place = False
-        self.backend = ComputeBackend(prefer_gpu=True)
+        # Initialize GPU backend lazily off the UI thread so ViaPath opens instantaneously
+        self.backend: Optional[ComputeBackend] = None
+        self._gpu_ready = threading.Event()
+        self._cancel_event = threading.Event()
         self.presets = get_stackup_presets()
         self.stackup: Stackup = stackup_from_layer_names(board.copper_layers)
         self.rules = DesignRules(
@@ -84,16 +87,35 @@ class ViaPathDialog(wx.Dialog):
         self.last_report: Optional[SIReport] = None
         self._routing_busy = False
 
-        # Auto-classify every wire type and adapt rules from live board profile
-        classify_nets(self.board, self.stackup, self.rules)
-        self.board_profile = apply_adaptive_profile(self.board, self.stackup, self.rules)
-
         self._build_ui()
-        self._populate_nets_table()
-        self._update_auto_summary()
-        self._refresh_standards_tab()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Centre()
+
+        # Run GPU init + classification + adaptive standards audit concurrently on worker thread
+        threading.Thread(target=self._bootstrap_async, daemon=True).start()
+
+    def _bootstrap_async(self) -> None:
+        backend = ComputeBackend(prefer_gpu=True)
+        self.backend = backend
+        self._gpu_ready.set()
+        classify_nets(self.board, self.stackup, self.rules)
+        prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
+        audit = audit_board_standards(self.board, self.stackup, self.rules)
+        wx.CallAfter(self._on_bootstrap_done, backend, prof, audit)
+
+    def _on_bootstrap_done(self, backend: ComputeBackend, prof, audit) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self.board_profile = prof
+        gpu_text = backend.info.device_name if backend.info.available else "CPU"
+        self.lbl_gpu.SetLabel(gpu_text)
+        self.lbl_gpu.SetForegroundColour(ACCENT_PRIMARY if backend.info.available else ACCENT_AMBER)
+        self._populate_nets_table()
+        self._update_auto_summary()
+        self.txt_rules.SetValue(
+            format_adaptive_profile_text(prof) + "\n\n" + format_standards_audit_text(audit)
+        )
+        self.canvas.Refresh(False)
 
     def _on_key(self, evt: wx.KeyEvent) -> None:
         code = evt.GetKeyCode()
@@ -117,10 +139,9 @@ class ViaPathDialog(wx.Dialog):
         brand.SetFont(ui_font(15, bold=True))
         brand.SetForegroundColour(TEXT_PRIMARY)
 
-        gpu_text = self.backend.info.device_name if self.backend.info.available else "CPU"
-        lbl_gpu = wx.StaticText(topbar, label=gpu_text)
-        lbl_gpu.SetFont(ui_font(8, bold=True))
-        lbl_gpu.SetForegroundColour(ACCENT_PRIMARY if self.backend.info.available else ACCENT_AMBER)
+        self.lbl_gpu = wx.StaticText(topbar, label="")
+        self.lbl_gpu.SetFont(ui_font(8, bold=True))
+        self.lbl_gpu.SetForegroundColour(TEXT_SECONDARY)
 
         meta = (
             f"{self.board.name}  ·  {self.board.width_mm:.1f} × {self.board.height_mm:.1f} mm  ·  "
@@ -136,7 +157,7 @@ class ViaPathDialog(wx.Dialog):
         self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=70)
 
         tbs.Add(brand, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 16)
-        tbs.Add(lbl_gpu, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
+        tbs.Add(self.lbl_gpu, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
         tbs.Add(lbl_meta, 1, wx.ALIGN_CENTER_VERTICAL)
         tbs.Add(self.btn_place, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_route, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
@@ -368,26 +389,21 @@ class ViaPathDialog(wx.Dialog):
 
         def worker():
             pstats = auto_place_board(self.board)
-            wx.CallAfter(self._on_place_done, pstats)
+            prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
+            audit = audit_board_standards(self.board, self.stackup, self.rules)
+            wx.CallAfter(self._on_place_done, pstats, prof, audit)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _refresh_standards_tab(self) -> None:
-        self.board_profile = apply_adaptive_profile(self.board, self.stackup, self.rules)
-        audit = audit_board_standards(self.board, self.stackup, self.rules)
-        text = (
-            format_adaptive_profile_text(self.board_profile)
-            + "\n\n"
-            + format_standards_audit_text(audit)
-        )
-        self.txt_rules.SetValue(text)
-
-    def _on_place_done(self, pstats) -> None:
+    def _on_place_done(self, pstats, prof, audit) -> None:
         self.btn_place.Enable(True)
         self._did_auto_place = True
+        self.board_profile = prof
         self._populate_place_table()
         self.canvas.set_board(self.board)
-        self._refresh_standards_tab()
+        self.txt_rules.SetValue(
+            format_adaptive_profile_text(prof) + "\n\n" + format_standards_audit_text(audit)
+        )
         self.notebook.SetSelection(1)
         conflict_txt = (
             f" · {pstats.overlaps_remaining} overlap, {pstats.drill_conflicts_remaining} drill"
@@ -508,7 +524,9 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_status.SetLabel("Benchmarking GPU...")
 
         def worker():
-            res = self.backend.benchmark(256, 256, min(4, max(1, self.stackup.layer_count)))
+            self._gpu_ready.wait(timeout=15.0)
+            backend = self.backend or ComputeBackend(prefer_gpu=True)
+            res = backend.benchmark(256, 256, min(4, max(1, self.stackup.layer_count)))
             wx.CallAfter(self._on_bench_done, res)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -525,25 +543,35 @@ class ViaPathDialog(wx.Dialog):
 
     def _on_route(self, evt) -> None:
         if self._routing_busy:
+            self._cancel_event.set()
+            self.lbl_status.SetLabel("Stopping...")
             return
         self._apply_mode_preset()
+        self._cancel_event.clear()
         self._routing_busy = True
-        self.btn_route.Enable(False)
-        self.btn_route.SetLabel("Routing...")
+        self.btn_route.SetLabel("Stop")
         self.gauge.SetValue(5)
 
         def worker():
             try:
+                self._gpu_ready.wait(timeout=15.0)
+                backend = self.backend or ComputeBackend(prefer_gpu=True)
+                self.backend = backend
+                if not self.board.net_rules:
+                    classify_nets(self.board, self.stackup, self.rules)
+                prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
                 router = ViaPathRouter(
                     board=self.board,
                     stackup=self.stackup,
                     rules=self.rules,
-                    backend=self.backend,
+                    backend=backend,
                     progress_callback=lambda msg, f: wx.CallAfter(self._on_progress, msg, f),
+                    cancel_event=self._cancel_event,
                 )
                 tracks, vias, stats = router.route()
                 report = analyze_signal_integrity(self.board, self.stackup, self.rules)
-                wx.CallAfter(self._on_route_complete, tracks, vias, stats, report)
+                audit = audit_board_standards(self.board, self.stackup, self.rules)
+                wx.CallAfter(self._on_route_complete, tracks, vias, stats, report, prof, audit)
             except Exception as exc:
                 wx.CallAfter(self._on_route_error, str(exc))
 
@@ -553,13 +581,14 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_status.SetLabel(msg)
         self.gauge.SetValue(int(frac * 100))
 
-    def _on_route_complete(self, tracks: List[Track], vias: List[Via], stats: RoutingStats, report: SIReport) -> None:
+    def _on_route_complete(self, tracks: List[Track], vias: List[Via], stats: RoutingStats, report: SIReport, prof, audit) -> None:
         self._routing_busy = False
         self.btn_route.Enable(True)
         self.btn_route.SetLabel("Auto-Route")
         self.gauge.SetValue(100)
         self.last_stats = stats
         self.last_report = report
+        self.board_profile = prof
 
         self.kpi_comp.set_value(f"{stats.completion_pct:.0f}%", ACCENT_PRIMARY if stats.completion_pct >= 99.9 else ACCENT_AMBER)
         self.kpi_len.set_value(f"{stats.total_length_mm:.1f} mm")
@@ -570,8 +599,9 @@ class ViaPathDialog(wx.Dialog):
 
         self.canvas.set_board(self.board)
         self.txt_si.SetValue(format_si_report_markdown(report))
-        self._refresh_standards_tab()
-        audit = audit_board_standards(self.board, self.stackup, self.rules)
+        self.txt_rules.SetValue(
+            format_adaptive_profile_text(prof) + "\n\n" + format_standards_audit_text(audit)
+        )
         self.lbl_status.SetLabel(
             f"{stats.routed_connections}/{stats.total_connections} routed · "
             f"{stats.total_length_mm:.2f} mm · {stats.total_vias} vias · "

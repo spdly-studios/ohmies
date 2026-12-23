@@ -6,9 +6,9 @@
   "summary": {
     "si_score": 75,
     "total_nets": 19,
-    "total_length_mm": 454.87,
+    "total_length_mm": 455.09,
     "total_vias": 0,
-    "max_ir_drop_mv": 249.97,
+    "max_ir_drop_mv": 250.33,
     "max_parallel_crosstalk_mm": 30.34,
     "max_diff_skew_mm": 0.0,
     "warning_count": 2,
@@ -123,7 +123,7 @@
     "GND": {
       "net_name": "GND",
       "role": "ground",
-      "length_mm": 154.427,
+      "length_mm": 154.651,
       "width_mm": 0.593,
       "via_count": 0,
       "layer_list": [
@@ -132,9 +132,9 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 850.85,
-      "dc_resistance_ohm": 0.1282,
-      "ir_drop_mv": 249.97,
+      "delay_ps": 852.08,
+      "dc_resistance_ohm": 0.1284,
+      "ir_drop_mv": 250.33,
       "current_density_a_mm2": 94.49,
       "max_parallel_crosstalk_mm": 30.34,
       "min_neighbor_gap_mm": 1.054,
@@ -414,8 +414,8 @@
       "severity": "warning",
       "category": "power_ir",
       "net_name": "GND",
-      "message": "High DC IR drop: 250.0 mV at 1.95 A (width 0.59 mm)",
-      "value": 250.0,
+      "message": "High DC IR drop: 250.3 mV at 1.95 A (width 0.59 mm)",
+      "value": 250.3,
       "limit": 100.0
     },
     {

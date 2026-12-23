@@ -13,14 +13,20 @@ Features:
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
-from scipy.ndimage import distance_transform_edt
 
 from .gpu_backend import ComputeBackend
+from .router_accel import (
+    build_obstacle_and_proximity_parallel,
+    rasterize_segment_fast,
+    rasterize_via_fast,
+    worker_count,
+)
 from .models import (
     BoardModel,
     DesignRules,
@@ -100,12 +106,15 @@ class ViaPathRouter:
         rules: DesignRules,
         backend: Optional[ComputeBackend] = None,
         progress_callback: Optional[Callable[[str, float], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
     ):
         self.board = board
         self.stackup = stackup
         self.rules = rules
         self.backend = backend or ComputeBackend(prefer_gpu=rules.prefer_gpu)
         self.progress_callback = progress_callback
+        self.cancel_event = cancel_event
+        self._last_emit_ts = 0.0
 
         self.x0, self.y0, self.x1, self.y1 = board.bounds()
         bw = max(5.0, self.x1 - self.x0)
@@ -149,9 +158,17 @@ class ViaPathRouter:
 
         self._build_static_maps()
 
-    def _emit(self, msg: str, frac: float) -> None:
-        if self.progress_callback:
-            self.progress_callback(msg, max(0.0, min(1.0, frac)))
+    def _emit(self, msg: str, frac: float, force: bool = False) -> None:
+        if not self.progress_callback:
+            return
+        now = time.perf_counter()
+        if not force and (now - self._last_emit_ts) < 0.065:
+            return
+        self._last_emit_ts = now
+        self.progress_callback(msg, max(0.0, min(1.0, frac)))
+
+    def _is_cancelled(self) -> bool:
+        return self.cancel_event is not None and self.cancel_event.is_set()
 
     def mm_to_grid(self, x_mm: float, y_mm: float) -> Tuple[int, int]:
         gx = max(0, min(self.nx - 1, int(round((x_mm - self.x0) / self.step))))
@@ -202,39 +219,12 @@ class ViaPathRouter:
         x1: float, y1: float, x2: float, y2: float,
         width_mm: float, nid: int,
     ) -> None:
-        half_w = 0.5 * width_mm
-        length = math.hypot(x2 - x1, y2 - y1)
-        steps = max(1, int(math.ceil(length / (self.step * 0.5))))
-        r_cells = max(0, int(math.ceil(half_w / self.step)))
-        for i in range(steps + 1):
-            t = i / steps
-            px = x1 + (x2 - x1) * t
-            py = y1 + (y2 - y1) * t
-            gx, gy = self.mm_to_grid(px, py)
-            y_lo, y_hi = max(0, gy - r_cells), min(self.ny - 1, gy + r_cells)
-            x_lo, x_hi = max(0, gx - r_cells), min(self.nx - 1, gx + r_cells)
-            for yy in range(y_lo, y_hi + 1):
-                ym = self.y0 + yy * self.step
-                for xx in range(x_lo, x_hi + 1):
-                    xm = self.x0 + xx * self.step
-                    if (xm - px) ** 2 + (ym - py) ** 2 <= (half_w + self.step * 0.25) ** 2:
-                        if net_grid[z, yy, xx] == 0:
-                            net_grid[z, yy, xx] = nid
+        rasterize_segment_fast(
+            net_grid, z, self.x0, self.y0, self.step, x1, y1, x2, y2, width_mm, nid
+        )
 
     def _rasterize_via(self, net_grid: np.ndarray, x: float, y: float, diam_mm: float, nid: int) -> None:
-        half_d = 0.5 * diam_mm
-        gx, gy = self.mm_to_grid(x, y)
-        r_cells = max(1, int(math.ceil(half_d / self.step)))
-        y_lo, y_hi = max(0, gy - r_cells), min(self.ny - 1, gy + r_cells)
-        x_lo, x_hi = max(0, gx - r_cells), min(self.nx - 1, gx + r_cells)
-        for z in range(self.nz):
-            for yy in range(y_lo, y_hi + 1):
-                ym = self.y0 + yy * self.step
-                for xx in range(x_lo, x_hi + 1):
-                    xm = self.x0 + xx * self.step
-                    if (xm - x) ** 2 + (ym - y) ** 2 <= (half_d + self.step * 0.2) ** 2:
-                        if net_grid[z, yy, xx] == 0:
-                            net_grid[z, yy, xx] = nid
+        rasterize_via_fast(net_grid, self.x0, self.y0, self.step, x, y, diam_mm, nid)
 
     def _build_obstacle_and_proximity(
         self,
@@ -248,20 +238,9 @@ class ViaPathRouter:
         min_sep_mm = half_w + clearance_mm + max(0.06, self.step * 0.55)
         iso_mult = max(self.rules.crosstalk_spacing_multiplier, iso_mult_w)
         si_sep_mm = min_sep_mm + max(trace_width_mm, 0.22) * (iso_mult - 1.0)
-
-        blocked = np.zeros((self.nz, self.ny, self.nx), dtype=bool)
-        proximity = np.zeros((self.nz, self.ny, self.nx), dtype=np.float32)
-
-        for z in range(self.nz):
-            foreign = (copper_grid[z] != 0) & (copper_grid[z] != nid)
-            if np.any(foreign):
-                dist_mm = distance_transform_edt(~foreign) * self.step
-                blocked[z] = (dist_mm < min_sep_mm) | self._edge_mask
-                soft = np.clip((si_sep_mm - dist_mm) / max(0.05, si_sep_mm - min_sep_mm), 0.0, 1.0)
-                proximity[z] = (soft * soft * 0.85).astype(np.float32)
-            else:
-                blocked[z] = self._edge_mask.copy()
-        return blocked, proximity
+        return build_obstacle_and_proximity_parallel(
+            copper_grid, self._edge_mask, nid, self.step, min_sep_mm, si_sep_mm
+        )
 
     def _build_mst_connections(self, pads: List[Pad]) -> List[Tuple[Pad, Pad]]:
         if len(pads) < 2:
@@ -689,9 +668,11 @@ class ViaPathRouter:
         max_iters = max(1, self.rules.max_ripup_iterations)
 
         for iteration in range(max_iters):
+            if self._is_cancelled():
+                break
             stats.iterations_used = iteration + 1
             self._emit(
-                f"Pass {iteration + 1}/{max_iters} • {self.backend.info.device_name}",
+                f"Pass {iteration + 1}/{max_iters} · {self.backend.info.device_name} · {worker_count()} CPU threads",
                 iteration / max(1, max_iters),
             )
             copper_grid = self._pad_net_grid.copy()
@@ -701,6 +682,8 @@ class ViaPathRouter:
             si_w = 1.25 if iteration < 3 else 0.40
 
             for net_name, pa, pb in task_order:
+                if self._is_cancelled():
+                    break
                 rule = self.board.net_rules.get(net_name, NetRule(net_name=net_name))
                 conn = self._route_single_connection(
                     net_name=net_name, pad_a=pa, pad_b=pb,
@@ -838,7 +821,8 @@ class ViaPathRouter:
         self.board.tracks = final_tracks
         self.board.vias = final_vias
         self._emit(
-            f"Complete • {stats.routed_connections}/{stats.total_connections} • {stats.total_length_mm:.1f} mm • {stats.total_vias} vias",
+            f"{stats.routed_connections}/{stats.total_connections} routed · {stats.total_length_mm:.1f} mm · {stats.total_vias} vias",
             1.0,
+            force=True,
         )
         return final_tracks, final_vias, stats
