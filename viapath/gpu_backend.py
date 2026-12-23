@@ -458,12 +458,16 @@ class ComputeBackend:
                 self.buffer_reuses += 1
             pool = self._wave_pools[shape]
 
-            d_init = np.ascontiguousarray(dist_init, dtype=np.float32)
+            def _f32(arr: np.ndarray) -> np.ndarray:
+                return arr if (arr.dtype == np.float32 and arr.flags["C_CONTIGUOUS"]) else np.ascontiguousarray(arr, dtype=np.float32)
+
+            d_init = _f32(dist_init)
             device.queue.write_buffer(pool.buf_a, 0, d_init)
             device.queue.write_buffer(pool.buf_b, 0, d_init)
-            device.queue.write_buffer(pool.cost_buf, 0, np.ascontiguousarray(cost_grid, dtype=np.float32))
-            device.queue.write_buffer(pool.blk_buf, 0, np.ascontiguousarray(blocked.astype(np.uint32)))
-            dp_flat = np.ascontiguousarray(dir_penalties.astype(np.float32).reshape(-1))
+            device.queue.write_buffer(pool.cost_buf, 0, _f32(cost_grid))
+            blk_u32 = blocked if (blocked.dtype == np.uint32 and blocked.flags["C_CONTIGUOUS"]) else np.ascontiguousarray(blocked, dtype=np.uint32)
+            device.queue.write_buffer(pool.blk_buf, 0, blk_u32)
+            dp_flat = np.ascontiguousarray(dir_penalties.astype(np.float32, copy=False).reshape(-1))
             device.queue.write_buffer(pool.dp_buf, 0, dp_flat)
 
             params_buf = np.empty(8, dtype=np.uint32)

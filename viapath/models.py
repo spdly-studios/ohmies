@@ -112,7 +112,7 @@ class DesignRules:
     grid_step_mm: float = 0.125
     temp_rise_c: float = 10.0
     max_ripup_iterations: int = 12
-    via_cost: float = 18.0
+    via_cost: float = 26.0
     bend_cost: float = 0.6
     crosstalk_spacing_multiplier: float = 3.0  # 3W rule
     length_match_tolerance_mm: float = 0.5
