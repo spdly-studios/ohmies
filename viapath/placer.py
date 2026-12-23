@@ -417,8 +417,8 @@ def _classify_footprints(fps: List[Footprint], pads: List[Pad]) -> Optional[Foot
 
 def auto_place_board(
     board: BoardModel,
-    edge_margin_mm: float = 0.8,
-    part_margin_mm: float = 0.45,
+    edge_margin_mm: float = 1.4,
+    part_margin_mm: float = 0.85,
 ) -> PlacementStats:
     """Intelligently place unlocked footprints with exact courtyard & drill clearance."""
     t0 = time.perf_counter()

@@ -386,7 +386,12 @@ def save_routed_kicad_pcb(
         skip_depth = 0
         for line in text.splitlines():
             stripped = line.lstrip()
-            if skip_depth == 0 and (stripped.startswith("(segment ") or stripped.startswith("(via ")):
+            if skip_depth == 0 and (
+                stripped == "(segment"
+                or stripped.startswith("(segment ")
+                or stripped == "(via"
+                or stripped.startswith("(via ")
+            ):
                 opens = line.count("(")
                 closes = line.count(")")
                 skip_depth = opens - closes

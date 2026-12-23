@@ -72,7 +72,7 @@ def _octilinear_doglegs(p0: Tuple[float, float], p1: Tuple[float, float]) -> Lis
 
 
 def _chamfer_90_corners(pts: List[Tuple[float, float]], chamfer_mm: float = 0.35) -> List[Tuple[float, float]]:
-    """Replace any 90° sharp corner with a clean 45° miter bevel."""
+    """Replace any 90° sharp corner or acute (<90°) acid trap with a clean beveled miter."""
     if len(pts) < 3:
         return pts
     out: List[Tuple[float, float]] = [pts[0]]
@@ -85,8 +85,9 @@ def _chamfer_90_corners(pts: List[Tuple[float, float]], chamfer_mm: float = 0.35
             out.append(b)
             continue
         dot = (v1x * v2x + v1y * v2y) / (l1 * l2)
-        if abs(dot) < 0.15:  # ~90 degree sharp corner
-            cut = min(chamfer_mm, l1 * 0.32, l2 * 0.32)
+        if dot > -0.15:  # <= ~98° (covers BOTH sharp 90° corners AND acute <90° acid traps!)
+            scale = 0.42 if dot > 0.15 else 0.32
+            cut = min(chamfer_mm * (1.4 if dot > 0.15 else 1.0), l1 * scale, l2 * scale)
             p_in = (b[0] + v1x / l1 * cut, b[1] + v1y / l1 * cut)
             p_out = (b[0] + v2x / l2 * cut, b[1] + v2y / l2 * cut)
             out.append(p_in)
@@ -189,7 +190,10 @@ class ViaPathRouter:
         return self._net_to_id[net_name]
 
     def _build_static_maps(self) -> None:
-        edge_cells = max(1, int(math.ceil(self.rules.edge_clearance_mm / self.step)))
+        # Include half-width of power traces + DFM margin so copper edge always clears Edge.Cuts >= 0.50mm
+        max_half_w = max((r.trace_width_mm * 0.5 for r in self.board.net_rules.values()), default=0.25)
+        edge_mm = max(0.55, self.rules.edge_clearance_mm) + min(0.45, max_half_w)
+        edge_cells = max(1, int(math.ceil(edge_mm / self.step)))
         self._edge_mask[:edge_cells, :] = True
         self._edge_mask[-edge_cells:, :] = True
         self._edge_mask[:, :edge_cells] = True
@@ -250,7 +254,7 @@ class ViaPathRouter:
         iso_mult_w: float,
     ) -> Tuple[np.ndarray, np.ndarray]:
         half_w = 0.5 * trace_width_mm
-        min_sep_mm = half_w + clearance_mm + max(0.06, self.step * 0.55)
+        min_sep_mm = half_w + clearance_mm + max(0.11, self.step * 0.85)
         iso_mult = max(self.rules.crosstalk_spacing_multiplier, iso_mult_w)
         si_sep_mm = min_sep_mm + max(trace_width_mm, 0.22) * (iso_mult - 1.0)
         blocked, proximity = build_obstacle_and_proximity_parallel(

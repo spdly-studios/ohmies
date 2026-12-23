@@ -108,7 +108,7 @@ class DesignRules:
     default_clearance_mm: float = 0.20
     via_diameter_mm: float = 0.60
     via_drill_mm: float = 0.30
-    edge_clearance_mm: float = 0.35
+    edge_clearance_mm: float = 0.55
     grid_step_mm: float = 0.125
     temp_rise_c: float = 10.0
     max_ripup_iterations: int = 12

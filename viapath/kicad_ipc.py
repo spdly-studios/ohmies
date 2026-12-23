@@ -378,6 +378,11 @@ def apply_routes_via_ipc(
             kboard.create_items(to_create)
 
         kboard.push_commit(commit, "ViaPath GPU Autoroute")
+        try:
+            if kboard.get_zones():
+                kboard.refill_zones()
+        except Exception:
+            pass
         return len(tracks), len(vias)
     except Exception:
         kboard.drop_commit(commit)
