@@ -1,21 +1,21 @@
-"""Sleek dark interactive 2D PCB preview canvas for ViaPath."""
+"""High-performance flicker-free 2D PCB preview canvas for ViaPath."""
 
 from __future__ import annotations
 
 import math
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Optional, Set, Tuple
 
 import wx
 
 from ..design_rules_db import get_wire_profile
-from ..models import BoardModel, Track
+from ..models import BoardModel
 from .theme import BG_CANVAS, ui_font
 
 LAYER_ALPHA: Dict[str, int] = {
-    "F.Cu": 240,
-    "In1.Cu": 190,
-    "In2.Cu": 190,
-    "B.Cu": 175,
+    "F.Cu": 245,
+    "In1.Cu": 195,
+    "In2.Cu": 195,
+    "B.Cu": 185,
 }
 
 
@@ -29,7 +29,7 @@ def _point_to_seg_dist(px: float, py: float, x1: float, y1: float, x2: float, y2
 
 
 class BoardPreviewCanvas(wx.Panel):
-    """Zoomable, pannable dark PCB canvas with wire-type color coding & hover inspection."""
+    """Rock-solid, flicker-free zoomable/pannable PCB canvas with ref labels & hover inspect."""
 
     def __init__(
         self,
@@ -38,81 +38,124 @@ class BoardPreviewCanvas(wx.Panel):
         hover_callback: Optional[Callable[[str], None]] = None,
     ):
         super().__init__(parent, style=wx.FULL_REPAINT_ON_RESIZE | wx.BORDER_NONE)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetBackgroundColour(BG_CANVAS)
-        self.SetMinSize((520, 360))
+        self.SetMinSize((520, 320))
 
         self.board: Optional[BoardModel] = board
         self.hover_callback = hover_callback
-        self.visible_layers: set[str] = set()
+        self.visible_layers: Set[str] = {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
         self.show_ratsnest = True
         self.show_pads = True
+        self.show_labels = True
         self.zoom = 1.0
         self.pan_x = 0.0
         self.pan_y = 0.0
+        self._needs_fit = True
         self._dragging = False
         self._last_pos = wx.Point(0, 0)
         self._hovered_net: Optional[str] = None
+        self._last_hover_msg = ""
 
+        self.Bind(wx.EVT_ERASE_BACKGROUND, lambda e: None)
         self.Bind(wx.EVT_PAINT, self._on_paint)
         self.Bind(wx.EVT_MOUSEWHEEL, self._on_wheel)
         self.Bind(wx.EVT_LEFT_DOWN, self._on_down)
         self.Bind(wx.EVT_LEFT_UP, self._on_up)
+        self.Bind(wx.EVT_MIDDLE_DOWN, self._on_down)
+        self.Bind(wx.EVT_MIDDLE_UP, self._on_up)
         self.Bind(wx.EVT_MOTION, self._on_motion)
         self.Bind(wx.EVT_LEFT_DCLICK, lambda e: self.zoom_fit())
-        self.Bind(wx.EVT_SIZE, lambda e: (self.Refresh(), e.Skip()))
+        self.Bind(wx.EVT_SIZE, self._on_size)
+        self.Bind(wx.EVT_SHOW, self._on_show)
 
         if board is not None:
             self.set_board(board)
 
+    def _on_size(self, evt: wx.SizeEvent) -> None:
+        w, h = self.GetClientSize()
+        if self._needs_fit and w >= 60 and h >= 60:
+            self._apply_fit(w, h)
+        self.Refresh(False)
+        evt.Skip()
+
+    def _on_show(self, evt: wx.ShowEvent) -> None:
+        if evt.IsShown():
+            w, h = self.GetClientSize()
+            if w >= 60 and h >= 60:
+                self._apply_fit(w, h)
+            else:
+                self._needs_fit = True
+            self.Refresh(False)
+        evt.Skip()
+
     def set_board(self, board: BoardModel) -> None:
         self.board = board
         self.visible_layers = set(board.copper_layers) | {"F.Cu", "In1.Cu", "In2.Cu", "B.Cu"}
-        self.zoom_fit()
+        self._hovered_net = None
+        w, h = self.GetClientSize()
+        if w >= 60 and h >= 60:
+            self._apply_fit(w, h)
+        else:
+            self._needs_fit = True
+        self.Refresh(False)
 
     def set_layer_visible(self, layer_name: str, visible: bool) -> None:
         if visible:
             self.visible_layers.add(layer_name)
         else:
             self.visible_layers.discard(layer_name)
-        self.Refresh()
+        self.Refresh(False)
 
     def set_ratsnest_visible(self, visible: bool) -> None:
         self.show_ratsnest = visible
-        self.Refresh()
+        self.Refresh(False)
 
-    def zoom_fit(self) -> None:
+    def set_labels_visible(self, visible: bool) -> None:
+        self.show_labels = visible
+        self.Refresh(False)
+
+    def _apply_fit(self, w: int, h: int) -> None:
         if self.board is None:
             return
-        w, h = self.GetClientSize()
-        if w < 20 or h < 20:
-            w, h = 760, 460
         x0, y0, x1, y1 = self.board.bounds()
         bw = max(1.0, x1 - x0)
         bh = max(1.0, y1 - y0)
-        self.zoom = max(0.5, min((w - 56) / bw, (h - 56) / bh))
+        pad = 58.0
+        self.zoom = max(0.5, min((w - pad * 2) / bw, (h - pad * 2) / bh))
         cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
         self.pan_x = w * 0.5 - cx * self.zoom
         self.pan_y = h * 0.5 - cy * self.zoom
-        self.Refresh()
+        self._needs_fit = False
 
-    def _to_screen(self, x_mm: float, y_mm: float) -> Tuple[int, int]:
-        return (int(round(x_mm * self.zoom + self.pan_x)), int(round(y_mm * self.zoom + self.pan_y)))
+    def zoom_fit(self) -> None:
+        w, h = self.GetClientSize()
+        if w >= 60 and h >= 60:
+            self._apply_fit(w, h)
+            self.Refresh(False)
+        else:
+            self._needs_fit = True
 
-    def _to_world(self, sx: int, sy: int) -> Tuple[float, float]:
+    def _to_screen(self, x_mm: float, y_mm: float) -> Tuple[float, float]:
+        return (x_mm * self.zoom + self.pan_x, y_mm * self.zoom + self.pan_y)
+
+    def _to_world(self, sx: float, sy: float) -> Tuple[float, float]:
         return ((sx - self.pan_x) / max(0.01, self.zoom), (sy - self.pan_y) / max(0.01, self.zoom))
 
     def _on_wheel(self, evt: wx.MouseEvent) -> None:
-        factor = 1.18 if evt.GetWheelRotation() > 0 else (1.0 / 1.18)
+        factor = 1.20 if evt.GetWheelRotation() > 0 else (1.0 / 1.20)
         mx, my = evt.GetX(), evt.GetY()
         wx_mm, wy_mm = self._to_world(mx, my)
-        self.zoom = max(0.4, min(120.0, self.zoom * factor))
+        self.zoom = max(0.35, min(140.0, self.zoom * factor))
         self.pan_x = mx - wx_mm * self.zoom
         self.pan_y = my - wy_mm * self.zoom
-        self.Refresh()
+        self._needs_fit = False
+        self.Refresh(False)
 
     def _on_down(self, evt: wx.MouseEvent) -> None:
         self._dragging = True
         self._last_pos = evt.GetPosition()
+        self.SetFocus()
         self.CaptureMouse()
 
     def _on_up(self, evt: wx.MouseEvent) -> None:
@@ -126,49 +169,63 @@ class BoardPreviewCanvas(wx.Panel):
             self.pan_x += pos.x - self._last_pos.x
             self.pan_y += pos.y - self._last_pos.y
             self._last_pos = pos
-            self.Refresh()
+            self._needs_fit = False
+            self.Refresh(False)
             return
 
-        if self.board is None or self.hover_callback is None:
+        if self.board is None:
             return
         wx_mm, wy_mm = self._to_world(pos.x, pos.y)
-        best_net = None
-        best_msg = f"({wx_mm:.2f}, {wy_mm:.2f}) mm"
-        tol = max(0.35, 6.0 / max(1.0, self.zoom))
+        best_net: Optional[str] = None
+        best_msg = f"X {wx_mm:6.2f}  Y {wy_mm:6.2f} mm"
+        tol = max(0.35, 7.0 / max(1.0, self.zoom))
+
         for tr in self.board.tracks:
             if tr.layer not in self.visible_layers:
                 continue
             d = _point_to_seg_dist(wx_mm, wy_mm, tr.x1_mm, tr.y1_mm, tr.x2_mm, tr.y2_mm)
-            if d <= max(tol, tr.width_mm * 0.6):
+            if d <= max(tol, tr.width_mm * 0.7):
                 best_net = tr.net_name
                 rule = self.board.net_rules.get(tr.net_name)
                 if rule:
-                    z_str = f" • Z0={rule.achieved_z0_ohm:.1f}Ω" if rule.achieved_z0_ohm else ""
-                    best_msg = f"{tr.net_name}  [{rule.wire_label}]  {tr.layer} • {tr.width_mm:.2f} mm{z_str}"
+                    z_str = f"  Z0={rule.achieved_z0_ohm:.1f}Ω" if rule.achieved_z0_ohm else ""
+                    best_msg = f"{tr.net_name} [{rule.wire_label}]  {tr.layer}  {tr.width_mm:.2f} mm{z_str}"
                 else:
-                    best_msg = f"{tr.net_name}  {tr.layer} • {tr.width_mm:.2f} mm"
+                    best_msg = f"{tr.net_name}  {tr.layer}  {tr.width_mm:.2f} mm"
                 break
+
         if best_net != self._hovered_net:
             self._hovered_net = best_net
-            self.Refresh()
-        self.hover_callback(best_msg)
+            self.Refresh(False)
+
+        if self.hover_callback and best_msg != self._last_hover_msg:
+            self._last_hover_msg = best_msg
+            self.hover_callback(best_msg)
 
     def _on_paint(self, evt: wx.PaintEvent) -> None:
-        dc = wx.BufferedPaintDC(self)
+        dc = wx.AutoBufferedPaintDC(self)
         dc.SetBackground(wx.Brush(BG_CANVAS))
         dc.Clear()
 
         if self.board is None:
+            dc.SetTextForeground(wx.Colour(148, 163, 184))
+            dc.SetFont(ui_font(10))
+            dc.DrawText("No board loaded", 24, 24)
             return
 
-        gc = wx.GraphicsContext.Create(dc)
-        if gc is None:
-            return
+        w, h = self.GetClientSize()
+        if self._needs_fit and w >= 60 and h >= 60:
+            self._apply_fit(w, h)
 
         x0, y0, x1, y1 = self.board.bounds()
+        gc = wx.GraphicsContext.Create(dc)
+        if gc is None:
+            self._paint_fallback_dc(dc, x0, y0, x1, y1)
+            return
+
         # Subtle engineering grid
-        step_mm = 5.0 if self.zoom < 12 else (2.5 if self.zoom < 28 else 1.0)
-        gc.SetPen(wx.Pen(wx.Colour(24, 30, 42), 1))
+        step_mm = 5.0 if self.zoom < 10 else (2.5 if self.zoom < 24 else 1.0)
+        gc.SetPen(wx.Pen(wx.Colour(22, 28, 39), 1))
         gx = math.floor(x0 / step_mm) * step_mm
         while gx <= x1:
             sx, sy0 = self._to_screen(gx, y0)
@@ -182,16 +239,24 @@ class BoardPreviewCanvas(wx.Panel):
             gc.StrokeLine(sx0, sy, sx1, sy)
             gy += step_mm
 
-        # PCB substrate fill + gold edge cut
+        # Board substrate + crisp Edge.Cuts border
         sx0, sy0 = self._to_screen(x0, y0)
         sx1, sy1 = self._to_screen(x1, y1)
-        gc.SetBrush(wx.Brush(wx.Colour(16, 26, 26)))
-        gc.SetPen(wx.Pen(wx.Colour(212, 184, 78), 2))
-        gc.DrawRoundedRectangle(sx0, sy0, sx1 - sx0, sy1 - sy0, 4)
+        gc.SetBrush(wx.Brush(wx.Colour(16, 28, 27)))
+        gc.SetPen(wx.Pen(wx.Colour(222, 194, 86), 2))
+        gc.DrawRectangle(sx0, sy0, max(1.0, sx1 - sx0), max(1.0, sy1 - sy0))
 
-        # Ratsnest preview
+        # Subtle dimension labels
+        dc.SetBackgroundMode(wx.TRANSPARENT)
+        dc.SetFont(ui_font(7, mono=True))
+        dc.SetTextForeground(wx.Colour(156, 163, 175))
+        bw_mm, bh_mm = x1 - x0, y1 - y0
+        dc.DrawText(f"{bw_mm:.1f} mm", int((sx0 + sx1) * 0.5 - 20), int(sy0 - 16))
+        dc.DrawText(f"{bh_mm:.1f} mm", int(sx0 + 4), int(sy1 + 5))
+
+        # Ratsnest (shown when unrouted or toggled on with no tracks)
         if self.show_ratsnest and not self.board.tracks:
-            gc.SetPen(wx.Pen(wx.Colour(100, 116, 139, 105), 1))
+            gc.SetPen(wx.Pen(wx.Colour(120, 140, 170, 115), 1))
             for net_name in self.board.routable_nets():
                 pads = self.board.pads_for_net(net_name)
                 for i in range(len(pads) - 1):
@@ -199,9 +264,8 @@ class BoardPreviewCanvas(wx.Panel):
                     bx, by = self._to_screen(pads[i + 1].x_mm, pads[i + 1].y_mm)
                     gc.StrokeLine(ax, ay, bx, by)
 
-        # Tracks colored by auto-detected wire profile (back layers first)
-        draw_order = ["B.Cu", "In2.Cu", "In1.Cu", "F.Cu"]
-        for lname in draw_order:
+        # Routed tracks (back layers first so F.Cu reads on top)
+        for lname in ("B.Cu", "In2.Cu", "In1.Cu", "F.Cu"):
             if lname not in self.visible_layers:
                 continue
             alpha = LAYER_ALPHA.get(lname, 220)
@@ -209,40 +273,39 @@ class BoardPreviewCanvas(wx.Panel):
                 if tr.layer != lname:
                     continue
                 rule = self.board.net_rules.get(tr.net_name)
-                if rule:
-                    r, g, b = get_wire_profile(rule.wire_profile).color_rgb
-                else:
-                    r, g, b = (244, 114, 148)
-                # Slightly cooler tint on B.Cu so layers remain immediately distinguishable
+                r, g, b = get_wire_profile(rule.wire_profile).color_rgb if rule else (244, 114, 148)
                 if lname == "B.Cu":
-                    r = int(r * 0.65)
+                    r = int(r * 0.55)
                     g = int(min(255, g * 0.85 + 28))
-                    b = int(min(255, b * 0.85 + 48))
-
+                    b = int(min(255, b * 0.85 + 58))
                 is_hl = self._hovered_net is not None and tr.net_name == self._hovered_net
-                pw = max(1.6, tr.width_mm * self.zoom)
+                pw = max(1.8, tr.width_mm * self.zoom)
                 ax, ay = self._to_screen(tr.x1_mm, tr.y1_mm)
                 bx, by = self._to_screen(tr.x2_mm, tr.y2_mm)
                 if is_hl:
-                    gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(wx.Colour(255, 255, 255, 110)).Width(pw + 4).Cap(wx.CAP_ROUND)))
+                    gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(wx.Colour(255, 255, 255, 130)).Width(pw + 4.0).Cap(wx.CAP_ROUND)))
                     gc.StrokeLine(ax, ay, bx, by)
                 col = wx.Colour(r, g, b, 255 if is_hl else alpha)
                 gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(col).Width(pw).Cap(wx.CAP_ROUND)))
                 gc.StrokeLine(ax, ay, bx, by)
 
         # Pads
+        ref_centers: Dict[str, Tuple[float, float, int]] = {}
         if self.show_pads:
             for pad in self.board.pads:
                 px, py = self._to_screen(pad.x_mm, pad.y_mm)
                 pw = max(3.5, pad.size_x_mm * self.zoom)
                 ph = max(3.5, pad.size_y_mm * self.zoom)
+                if pad.ref:
+                    ox, oy, cnt = ref_centers.get(pad.ref, (0.0, 0.0, 0))
+                    ref_centers[pad.ref] = (ox + px, oy + py, cnt + 1)
                 if pad.pad_type == "np_thru_hole":
                     gc.SetBrush(wx.Brush(BG_CANVAS))
                     gc.SetPen(wx.Pen(wx.Colour(148, 163, 184), 1.5))
                     gc.DrawEllipse(px - pw * 0.5, py - ph * 0.5, pw, ph)
                 elif pad.is_through_hole:
-                    gc.SetBrush(wx.Brush(wx.Colour(218, 182, 92)))
-                    gc.SetPen(wx.Pen(wx.Colour(120, 96, 40), 1))
+                    gc.SetBrush(wx.Brush(wx.Colour(220, 184, 92)))
+                    gc.SetPen(wx.Pen(wx.Colour(110, 88, 36), 1))
                     if pad.shape == "circle":
                         gc.DrawEllipse(px - pw * 0.5, py - ph * 0.5, pw, ph)
                     else:
@@ -255,7 +318,7 @@ class BoardPreviewCanvas(wx.Panel):
                 else:
                     col = wx.Colour(206, 128, 92) if "F.Cu" in pad.layers else wx.Colour(92, 148, 224)
                     gc.SetBrush(wx.Brush(col))
-                    gc.SetPen(wx.Pen(wx.Colour(245, 224, 188), 1))
+                    gc.SetPen(wx.Pen(wx.Colour(245, 226, 190), 1))
                     gc.DrawRoundedRectangle(px - pw * 0.5, py - ph * 0.5, pw, ph, min(pw, ph) * 0.18)
 
         # Vias
@@ -263,14 +326,37 @@ class BoardPreviewCanvas(wx.Panel):
             vx, vy = self._to_screen(via.x_mm, via.y_mm)
             vd = max(4.5, via.diameter_mm * self.zoom)
             dd = max(2.0, via.drill_mm * self.zoom)
-            gc.SetBrush(wx.Brush(wx.Colour(240, 226, 150)))
+            gc.SetBrush(wx.Brush(wx.Colour(242, 228, 152)))
             gc.SetPen(wx.Pen(wx.Colour(80, 68, 32), 1))
             gc.DrawEllipse(vx - vd * 0.5, vy - vd * 0.5, vd, vd)
             gc.SetBrush(wx.Brush(BG_CANVAS))
             gc.SetPen(wx.TRANSPARENT_PEN)
             gc.DrawEllipse(vx - dd * 0.5, vy - dd * 0.5, dd, dd)
 
-        # Subtle corner hint
+        # Component reference labels (subtle silkscreen)
+        if self.show_labels and self.zoom >= 5.0:
+            dc.SetFont(ui_font(7, bold=True))
+            dc.SetTextForeground(wx.Colour(215, 226, 238))
+            for ref, (sx_sum, sy_sum, cnt) in ref_centers.items():
+                dc.DrawText(ref, int(sx_sum / cnt - 8), int(sy_sum / cnt - 16))
+
+        # Bottom-left control hint
         dc.SetFont(ui_font(7))
-        dc.SetTextForeground(wx.Colour(120, 134, 156))
-        dc.DrawText("Scroll: Zoom  •  Drag: Pan  •  Double-Click: Fit  •  Hover trace to inspect", 12, 10)
+        dc.SetTextForeground(wx.Colour(110, 124, 148))
+        dc.DrawText("Scroll: Zoom  •  Drag: Pan  •  Dbl-Click / F: Fit  •  R: Auto-Route", 12, max(8, h - 18))
+
+    def _paint_fallback_dc(self, dc: wx.DC, x0: float, y0: float, x1: float, y1: float) -> None:
+        sx0, sy0 = self._to_screen(x0, y0)
+        sx1, sy1 = self._to_screen(x1, y1)
+        dc.SetBrush(wx.Brush(wx.Colour(16, 28, 27)))
+        dc.SetPen(wx.Pen(wx.Colour(222, 194, 86), 2))
+        dc.DrawRectangle(int(sx0), int(sy0), int(sx1 - sx0), int(sy1 - sy0))
+        for tr in self.board.tracks:
+            if tr.layer not in self.visible_layers:
+                continue
+            rule = self.board.net_rules.get(tr.net_name)
+            r, g, b = get_wire_profile(rule.wire_profile).color_rgb if rule else (244, 114, 148)
+            dc.SetPen(wx.Pen(wx.Colour(r, g, b), max(1, int(tr.width_mm * self.zoom))))
+            ax, ay = self._to_screen(tr.x1_mm, tr.y1_mm)
+            bx, by = self._to_screen(tr.x2_mm, tr.y2_mm)
+            dc.DrawLine(int(ax), int(ay), int(bx), int(by))

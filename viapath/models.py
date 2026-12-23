@@ -103,8 +103,8 @@ class Stackup:
 class DesignRules:
     """Global manufacturing and routing rules."""
     min_trace_width_mm: float = 0.15
-    default_signal_width_mm: float = 0.25
-    default_power_width_mm: float = 0.60
+    default_signal_width_mm: float = 0.30
+    default_power_width_mm: float = 0.50
     default_clearance_mm: float = 0.20
     via_diameter_mm: float = 0.60
     via_drill_mm: float = 0.30

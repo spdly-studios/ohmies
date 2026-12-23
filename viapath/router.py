@@ -737,6 +737,41 @@ class ViaPathRouter:
             rest = [t for t in task_order if (t[0], t[1].ref + t[1].pad_number, t[2].ref + t[2].pad_number) not in failed_set]
             task_order = front + rest
 
+        # Intelligent post-route polish pass: eliminate unnecessary vias & shorten detours
+        if best_connections and not best_failed:
+            self._emit("Polishing routes to minimize trace length & vias...", 0.84)
+            candidates = []
+            for idx, conn in enumerate(best_connections):
+                manhattan = abs(conn.pad_b.x_mm - conn.pad_a.x_mm) + abs(conn.pad_b.y_mm - conn.pad_a.y_mm)
+                clen = sum(t.length_mm for t in conn.tracks)
+                detour_ratio = clen / max(1.0, manhattan)
+                if len(conn.vias) > 0 or detour_ratio > 1.32:
+                    candidates.append((len(conn.vias), detour_ratio, idx))
+            # Optimize via-heavy and most-detoured connections first (bounded for speed)
+            candidates.sort(reverse=True)
+            for _, _, idx in candidates[:8]:
+                old_conn = best_connections[idx]
+                others = best_connections[:idx] + best_connections[idx + 1 :]
+                temp_grid = self._rebuild_copper_grid(others)
+                rule = self.board.net_rules.get(old_conn.net_name, NetRule(net_name=old_conn.net_name))
+                new_conn = self._route_single_connection(
+                    net_name=old_conn.net_name,
+                    pad_a=old_conn.pad_a,
+                    pad_b=old_conn.pad_b,
+                    copper_grid=temp_grid,
+                    rule=rule,
+                    hist_weight=0.0,
+                    si_weight=0.65,
+                )
+                if new_conn is not None:
+                    old_len = sum(t.length_mm for t in old_conn.tracks)
+                    new_len = sum(t.length_mm for t in new_conn.tracks)
+                    # Accept if strictly fewer vias, or equal vias and meaningfully shorter
+                    if len(new_conn.vias) < len(old_conn.vias) or (
+                        len(new_conn.vias) == len(old_conn.vias) and new_len + 0.25 < old_len
+                    ):
+                        best_connections[idx] = new_conn
+
         # Length matching meanders for diff pairs & synchronous buses
         copper_grid = self._rebuild_copper_grid(best_connections)
         if self.rules.enable_length_matching and best_connections:

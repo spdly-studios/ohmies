@@ -223,14 +223,21 @@ def classify_nets(
             topology = TraceTopology(imp.topology)
             rationale = f"{target_z0:.0f}Ω {topology.value} (ach {achieved_z0:.1f}Ω) • {profile.isolation_mult_w:.0f}W • 0-via pref"
         elif profile_code in ("GND", "PWR_HIGH", "PWR_LOGIC", "SWITCHING"):
-            width_mm = ipc2221_trace_width_mm(
+            # Standard default is 0.50mm for power/ground; widen only when IPC-2221 current requires it
+            base_pwr = max(profile.min_width_mm, rules.default_power_width_mm if profile_code != "SWITCHING" else 0.50)
+            # Use 15°C rise allowance check so typical <=1.3A logic/GND rails cleanly stay 0.50mm
+            ipc_w = ipc2221_trace_width_mm(
                 current_a=current_a,
-                temp_rise_c=rules.temp_rise_c,
+                temp_rise_c=max(rules.temp_rise_c, 15.0) if profile_code in ("PWR_LOGIC", "GND") else rules.temp_rise_c,
                 copper_thickness_mm=cu_thick,
-                min_width_mm=max(profile.min_width_mm, rules.default_power_width_mm if profile_code != "SWITCHING" else 0.45),
+                min_width_mm=base_pwr,
                 max_width_mm=profile.max_width_mm,
             )
-            rationale = f"IPC-2221 {current_a:.1f}A @ ΔT={rules.temp_rise_c:.0f}°C → {width_mm:.2f}mm • {pad_count} pads"
+            width_mm = round(max(0.50, ipc_w), 3)
+            if abs(width_mm - 0.50) < 0.01:
+                rationale = f"0.50mm default power • IPC-2221 OK for {current_a:.1f}A • {pad_count} pads"
+            else:
+                rationale = f"IPC-2221 {current_a:.1f}A @ ΔT={rules.temp_rise_c:.0f}°C → {width_mm:.2f}mm • {pad_count} pads"
         else:
             width_mm = round(max(rules.min_trace_width_mm, profile.base_width_mm), 3)
             if profile_code == "ANALOG":

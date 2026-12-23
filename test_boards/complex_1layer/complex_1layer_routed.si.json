@@ -1,18 +1,18 @@
 {
-  "score": 90,
+  "score": 75,
   "board_name": "complex_1layer",
   "layer_count": 1,
   "stackup_name": "1L Standard FR-4 (1.6mm, 1oz)",
   "summary": {
-    "si_score": 90,
+    "si_score": 75,
     "total_nets": 19,
-    "total_length_mm": 456.78,
+    "total_length_mm": 454.87,
     "total_vias": 0,
-    "max_ir_drop_mv": 197.72,
-    "max_parallel_crosstalk_mm": 42.01,
+    "max_ir_drop_mv": 249.97,
+    "max_parallel_crosstalk_mm": 30.34,
     "max_diff_skew_mm": 0.0,
     "warning_count": 2,
-    "error_count": 0
+    "error_count": 1
   },
   "pair_skews_mm": {},
   "pair_skews_ps": {},
@@ -24,7 +24,7 @@
       "net_name": "3V3",
       "role": "power",
       "length_mm": 47.134,
-      "width_mm": 0.6,
+      "width_mm": 0.5,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -32,19 +32,19 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 259.71,
-      "dc_resistance_ohm": 0.0387,
-      "ir_drop_mv": 30.93,
-      "current_density_a_mm2": 38.31,
-      "max_parallel_crosstalk_mm": 42.01,
-      "min_neighbor_gap_mm": 1.442,
+      "delay_ps": 259.44,
+      "dc_resistance_ohm": 0.0464,
+      "ir_drop_mv": 37.12,
+      "current_density_a_mm2": 45.98,
+      "max_parallel_crosstalk_mm": 30.34,
+      "min_neighbor_gap_mm": 1.575,
       "return_path_coverage_pct": 100.0
     },
     "5V": {
       "net_name": "5V",
       "role": "power",
       "length_mm": 34.135,
-      "width_mm": 0.6,
+      "width_mm": 0.5,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -52,12 +52,12 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 188.09,
-      "dc_resistance_ohm": 0.028,
-      "ir_drop_mv": 28.0,
-      "current_density_a_mm2": 47.89,
-      "max_parallel_crosstalk_mm": 11.67,
-      "min_neighbor_gap_mm": 1.442,
+      "delay_ps": 187.89,
+      "dc_resistance_ohm": 0.0336,
+      "ir_drop_mv": 33.61,
+      "current_density_a_mm2": 57.47,
+      "max_parallel_crosstalk_mm": 7.78,
+      "min_neighbor_gap_mm": 1.575,
       "return_path_coverage_pct": 100.0
     },
     "CLK_50R": {
@@ -77,14 +77,14 @@
       "ir_drop_mv": 0.29,
       "current_density_a_mm2": 1.51,
       "max_parallel_crosstalk_mm": 4.3,
-      "min_neighbor_gap_mm": 2.4,
+      "min_neighbor_gap_mm": 2.375,
       "return_path_coverage_pct": 85.0
     },
     "CS_A": {
       "net_name": "CS_A",
       "role": "signal",
       "length_mm": 15.281,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -92,19 +92,19 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 83.93,
-      "dc_resistance_ohm": 0.0301,
-      "ir_drop_mv": 1.5,
-      "current_density_a_mm2": 5.75,
-      "max_parallel_crosstalk_mm": 15.0,
-      "min_neighbor_gap_mm": 0.795,
+      "delay_ps": 83.96,
+      "dc_resistance_ohm": 0.0251,
+      "ir_drop_mv": 1.25,
+      "current_density_a_mm2": 4.79,
+      "max_parallel_crosstalk_mm": 15.28,
+      "min_neighbor_gap_mm": 1.054,
       "return_path_coverage_pct": 100.0
     },
     "CS_B": {
       "net_name": "CS_B",
       "role": "signal",
       "length_mm": 14.059,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -112,10 +112,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 77.22,
-      "dc_resistance_ohm": 0.0277,
-      "ir_drop_mv": 1.38,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 77.25,
+      "dc_resistance_ohm": 0.0231,
+      "ir_drop_mv": 1.15,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -123,8 +123,8 @@
     "GND": {
       "net_name": "GND",
       "role": "ground",
-      "length_mm": 156.343,
-      "width_mm": 0.759,
+      "length_mm": 154.427,
+      "width_mm": 0.593,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -132,19 +132,19 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 863.02,
-      "dc_resistance_ohm": 0.1014,
-      "ir_drop_mv": 197.72,
-      "current_density_a_mm2": 73.83,
-      "max_parallel_crosstalk_mm": 42.01,
-      "min_neighbor_gap_mm": 0.795,
+      "delay_ps": 850.85,
+      "dc_resistance_ohm": 0.1282,
+      "ir_drop_mv": 249.97,
+      "current_density_a_mm2": 94.49,
+      "max_parallel_crosstalk_mm": 30.34,
+      "min_neighbor_gap_mm": 1.054,
       "return_path_coverage_pct": 100.0
     },
     "IRQ_N": {
       "net_name": "IRQ_N",
       "role": "signal",
       "length_mm": 27.563,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -152,10 +152,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 151.39,
-      "dc_resistance_ohm": 0.0543,
-      "ir_drop_mv": 2.71,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 151.45,
+      "dc_resistance_ohm": 0.0452,
+      "ir_drop_mv": 2.26,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -164,7 +164,7 @@
       "net_name": "LED0",
       "role": "signal",
       "length_mm": 7.3,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -172,10 +172,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 40.09,
-      "dc_resistance_ohm": 0.0144,
-      "ir_drop_mv": 0.72,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 40.11,
+      "dc_resistance_ohm": 0.012,
+      "ir_drop_mv": 0.6,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -184,7 +184,7 @@
       "net_name": "LED0_A",
       "role": "signal",
       "length_mm": 4.5,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -192,10 +192,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 24.72,
-      "dc_resistance_ohm": 0.0089,
-      "ir_drop_mv": 0.44,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 24.73,
+      "dc_resistance_ohm": 0.0074,
+      "ir_drop_mv": 0.37,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -204,7 +204,7 @@
       "net_name": "LED1",
       "role": "signal",
       "length_mm": 8.253,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -212,10 +212,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 45.33,
-      "dc_resistance_ohm": 0.0162,
-      "ir_drop_mv": 0.81,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 45.34,
+      "dc_resistance_ohm": 0.0135,
+      "ir_drop_mv": 0.68,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -224,7 +224,7 @@
       "net_name": "LED1_A",
       "role": "signal",
       "length_mm": 4.5,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -232,10 +232,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 24.72,
-      "dc_resistance_ohm": 0.0089,
-      "ir_drop_mv": 0.44,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 24.73,
+      "dc_resistance_ohm": 0.0074,
+      "ir_drop_mv": 0.37,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -264,7 +264,7 @@
       "net_name": "SPI_D0",
       "role": "signal",
       "length_mm": 12.921,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -272,10 +272,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 70.97,
-      "dc_resistance_ohm": 0.0254,
-      "ir_drop_mv": 1.27,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 71.0,
+      "dc_resistance_ohm": 0.0212,
+      "ir_drop_mv": 1.06,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -284,7 +284,7 @@
       "net_name": "SPI_D1",
       "role": "signal",
       "length_mm": 12.507,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -292,10 +292,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 68.69,
-      "dc_resistance_ohm": 0.0246,
-      "ir_drop_mv": 1.23,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 68.72,
+      "dc_resistance_ohm": 0.0205,
+      "ir_drop_mv": 1.03,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -304,7 +304,7 @@
       "net_name": "SPI_D2",
       "role": "signal",
       "length_mm": 12.507,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -312,10 +312,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 68.69,
-      "dc_resistance_ohm": 0.0246,
-      "ir_drop_mv": 1.23,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 68.72,
+      "dc_resistance_ohm": 0.0205,
+      "ir_drop_mv": 1.03,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -324,7 +324,7 @@
       "net_name": "SPI_D3",
       "role": "signal",
       "length_mm": 12.921,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -332,10 +332,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 70.97,
-      "dc_resistance_ohm": 0.0254,
-      "ir_drop_mv": 1.27,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 71.0,
+      "dc_resistance_ohm": 0.0212,
+      "ir_drop_mv": 1.06,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -344,7 +344,7 @@
       "net_name": "UART_RX",
       "role": "signal",
       "length_mm": 27.356,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -352,10 +352,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 150.25,
-      "dc_resistance_ohm": 0.0539,
-      "ir_drop_mv": 2.69,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 150.31,
+      "dc_resistance_ohm": 0.0449,
+      "ir_drop_mv": 2.24,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -364,7 +364,7 @@
       "net_name": "UART_TX",
       "role": "signal",
       "length_mm": 27.149,
-      "width_mm": 0.25,
+      "width_mm": 0.3,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -372,19 +372,19 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 149.11,
-      "dc_resistance_ohm": 0.0535,
-      "ir_drop_mv": 2.67,
-      "current_density_a_mm2": 5.75,
+      "delay_ps": 149.17,
+      "dc_resistance_ohm": 0.0445,
+      "ir_drop_mv": 2.23,
+      "current_density_a_mm2": 4.79,
       "max_parallel_crosstalk_mm": 2.2,
-      "min_neighbor_gap_mm": 0.996,
+      "min_neighbor_gap_mm": 1.054,
       "return_path_coverage_pct": 100.0
     },
     "VIN": {
       "net_name": "VIN",
       "role": "power",
       "length_mm": 12.864,
-      "width_mm": 0.6,
+      "width_mm": 0.529,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -392,10 +392,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 70.88,
-      "dc_resistance_ohm": 0.0106,
-      "ir_drop_mv": 15.83,
-      "current_density_a_mm2": 71.84,
+      "delay_ps": 70.83,
+      "dc_resistance_ohm": 0.012,
+      "ir_drop_mv": 17.96,
+      "current_density_a_mm2": 81.48,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -414,9 +414,17 @@
       "severity": "warning",
       "category": "power_ir",
       "net_name": "GND",
-      "message": "High DC IR drop: 197.7 mV at 1.95 A (width 0.76 mm)",
-      "value": 197.7,
+      "message": "High DC IR drop: 250.0 mV at 1.95 A (width 0.59 mm)",
+      "value": 250.0,
       "limit": 100.0
+    },
+    {
+      "severity": "error",
+      "category": "power_ir",
+      "net_name": "GND",
+      "message": "Trace width 0.59 mm undersized for 1.95 A (IPC-2221 limit 1.63 A)",
+      "value": 1.95,
+      "limit": 1.63
     },
     {
       "severity": "info",
@@ -430,7 +438,7 @@
       "severity": "warning",
       "category": "crosstalk",
       "net_name": "CLK_50R <-> CS_A",
-      "message": "Parallel run 4.3 mm at 2.40 mm gap (<3W spacing rule)",
+      "message": "Parallel run 4.3 mm at 2.38 mm gap (<3W spacing rule)",
       "value": 4.3,
       "limit": 3.0
     }

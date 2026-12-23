@@ -1,4 +1,4 @@
-"""Modern dark precision studio UI for ViaPath (IPC, SWIG, and standalone)."""
+"""Modern responsive dark studio UI for ViaPath (IPC, SWIG, and standalone)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from .theme import (
     ACCENT_CYAN,
     ACCENT_PRIMARY,
     BG_APP,
+    BG_CANVAS,
     BG_ELEVATED,
     BG_PANEL,
     BORDER,
@@ -41,7 +42,7 @@ from .theme import (
 
 
 class ViaPathDialog(wx.Dialog):
-    """Unified ViaPath studio window — automatic wire detection, rules engine, live GPU preview."""
+    """Unified responsive ViaPath studio window with draggable splitter & live preview."""
 
     def __init__(
         self,
@@ -53,10 +54,10 @@ class ViaPathDialog(wx.Dialog):
         super().__init__(
             parent,
             title="ViaPath",
-            size=(1280, 820),
+            size=(1320, 840),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MAXIMIZE_BOX,
         )
-        self.SetMinSize((1000, 660))
+        self.SetMinSize((980, 640))
         self.SetBackgroundColour(BG_APP)
 
         self.board = board
@@ -67,6 +68,8 @@ class ViaPathDialog(wx.Dialog):
         self.rules = DesignRules(
             allow_vias=(self.stackup.layer_count > 1),
             prefer_gpu=True,
+            default_power_width_mm=0.50,
+            default_signal_width_mm=0.30,
             grid_step_mm=0.15,
             via_cost=22.0,
             max_ripup_iterations=14,
@@ -75,13 +78,24 @@ class ViaPathDialog(wx.Dialog):
         self.last_report: Optional[SIReport] = None
         self._routing_busy = False
 
-        # Fully automatic wire-type & design-rule assignment on launch (zero user setup!)
+        # Auto-classify every wire type with zero manual configuration
         classify_nets(self.board, self.stackup, self.rules)
 
         self._build_ui()
         self._populate_nets_table()
         self._update_auto_summary()
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Centre()
+
+    def _on_key(self, evt: wx.KeyEvent) -> None:
+        code = evt.GetKeyCode()
+        if code in (ord("F"), ord("f")) and not isinstance(self.FindFocus(), wx.TextCtrl):
+            self.canvas.zoom_fit()
+            return
+        if code in (ord("R"), ord("r")) and not isinstance(self.FindFocus(), wx.TextCtrl):
+            self._on_route(None)
+            return
+        evt.Skip()
 
     def _build_ui(self) -> None:
         root = wx.BoxSizer(wx.VERTICAL)
@@ -95,49 +109,50 @@ class ViaPathDialog(wx.Dialog):
         brand.SetFont(ui_font(15, bold=True))
         brand.SetForegroundColour(TEXT_PRIMARY)
 
-        gpu_text = (
-            f"● {self.backend.info.device_name}"
-            if self.backend.info.available
-            else "● CPU Fallback"
-        )
-        self.lbl_gpu_pill = wx.StaticText(topbar, label=gpu_text)
-        self.lbl_gpu_pill.SetFont(ui_font(8, bold=True))
-        self.lbl_gpu_pill.SetForegroundColour(ACCENT_PRIMARY if self.backend.info.available else ACCENT_AMBER)
+        gpu_text = f"● {self.backend.info.device_name}" if self.backend.info.available else "● CPU Fallback"
+        lbl_gpu = wx.StaticText(topbar, label=gpu_text)
+        lbl_gpu.SetFont(ui_font(8, bold=True))
+        lbl_gpu.SetForegroundColour(ACCENT_PRIMARY if self.backend.info.available else ACCENT_AMBER)
 
-        board_meta = (
+        meta = (
             f"{self.board.name}  •  {self.board.width_mm:.1f} × {self.board.height_mm:.1f} mm  •  "
-            f"{self.stackup.layer_count}L  •  {len(self.board.routable_nets())} nets"
+            f"{self.stackup.layer_count}L  •  {len(self.board.routable_nets())} nets  •  "
+            f"0.50mm PWR / 0.30mm SIG"
         )
-        self.lbl_board_meta = wx.StaticText(topbar, label=board_meta)
-        self.lbl_board_meta.SetFont(ui_font(9))
-        self.lbl_board_meta.SetForegroundColour(TEXT_SECONDARY)
+        lbl_meta = wx.StaticText(topbar, label=meta)
+        lbl_meta.SetFont(ui_font(8))
+        lbl_meta.SetForegroundColour(TEXT_SECONDARY)
 
-        self.btn_route = PillButton(topbar, label="Auto-Route", primary=True, min_width=118)
+        self.btn_route = PillButton(topbar, label="Auto-Route", primary=True, min_width=116)
         self.btn_apply = PillButton(topbar, label="Apply to Board", primary=False, min_width=118)
-        self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=72)
+        self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=70)
 
         tbs.Add(brand, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 16)
-        tbs.Add(self.lbl_gpu_pill, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
-        tbs.Add(self.lbl_board_meta, 1, wx.ALIGN_CENTER_VERTICAL)
+        tbs.Add(lbl_gpu, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
+        tbs.Add(lbl_meta, 1, wx.ALIGN_CENTER_VERTICAL)
         tbs.Add(self.btn_route, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_apply, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_close, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 14)
         topbar.SetSizer(tbs)
         root.Add(topbar, 0, wx.EXPAND)
 
-        # Hairline divider
         div = wx.Panel(self, size=(-1, 1))
         div.SetBackgroundColour(BORDER)
         root.Add(div, 0, wx.EXPAND)
 
-        # ── Main Workspace (Left Rail + Hero Canvas) ──────────────────
+        # ── Draggable Vertical Splitter: Workspace (top) / Drawer (bottom) ──
+        self.splitter = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE | wx.SP_3DSASH)
+        self.splitter.SetBackgroundColour(BG_APP)
+        self.splitter.SetMinimumPaneSize(150)
+
+        top_pane = wx.Panel(self.splitter)
+        top_pane.SetBackgroundColour(BG_APP)
         body = wx.BoxSizer(wx.HORIZONTAL)
 
         # Left Rail
         rail = wx.BoxSizer(wx.VERTICAL)
 
-        # Mode & Stackup Card
-        card_cfg = CardPanel(self, padding=12)
+        card_cfg = CardPanel(top_pane, padding=12)
         card_cfg.SetMinSize((272, -1))
         lbl_mode = wx.StaticText(card_cfg, label="ROUTING STRATEGY")
         lbl_mode.SetFont(ui_font(7, bold=True))
@@ -149,7 +164,7 @@ class ViaPathDialog(wx.Dialog):
         self.choice_mode.SetBackgroundColour(BG_ELEVATED)
         self.choice_mode.SetForegroundColour(TEXT_PRIMARY)
 
-        lbl_st = wx.StaticText(card_cfg, label="STACKUP (AUTO-DETECTED)")
+        lbl_st = wx.StaticText(card_cfg, label="STACKUP")
         lbl_st.SetFont(ui_font(7, bold=True))
         lbl_st.SetForegroundColour(TEXT_MUTED)
         preset_names = list(self.presets.keys())
@@ -170,20 +185,18 @@ class ViaPathDialog(wx.Dialog):
         card_cfg.add(self.lbl_auto_summary, 0, wx.EXPAND)
         rail.Add(card_cfg, 0, wx.EXPAND | wx.BOTTOM, 10)
 
-        # KPI Grid (2x3)
         kpi_grid = wx.GridSizer(rows=3, cols=2, vgap=8, hgap=8)
-        self.kpi_comp = KPICard(self, "Completion", "—", ACCENT_PRIMARY)
-        self.kpi_len = KPICard(self, "Length", "—", TEXT_PRIMARY)
-        self.kpi_vias = KPICard(self, "Vias", "—", ACCENT_CYAN)
-        self.kpi_si = KPICard(self, "SI Score", "—", ACCENT_PRIMARY)
-        self.kpi_gpu = KPICard(self, "GPU Time", "—", ACCENT_CYAN)
-        self.kpi_total = KPICard(self, "Total Time", "—", TEXT_SECONDARY)
+        self.kpi_comp = KPICard(top_pane, "Completion", "—", ACCENT_PRIMARY)
+        self.kpi_len = KPICard(top_pane, "Length", "—", TEXT_PRIMARY)
+        self.kpi_vias = KPICard(top_pane, "Vias", "—", ACCENT_CYAN)
+        self.kpi_si = KPICard(top_pane, "SI Score", "—", ACCENT_PRIMARY)
+        self.kpi_gpu = KPICard(top_pane, "GPU Time", "—", ACCENT_CYAN)
+        self.kpi_total = KPICard(top_pane, "Total Time", "—", TEXT_SECONDARY)
         for k in (self.kpi_comp, self.kpi_len, self.kpi_vias, self.kpi_si, self.kpi_gpu, self.kpi_total):
             kpi_grid.Add(k, 1, wx.EXPAND)
         rail.Add(kpi_grid, 0, wx.EXPAND | wx.BOTTOM, 10)
 
-        # Quick Actions Card
-        card_act = CardPanel(self, padding=10)
+        card_act = CardPanel(top_pane, padding=10)
         self.btn_reclassify = PillButton(card_act, label="Re-Detect Wire Types")
         self.btn_si = PillButton(card_act, label="Analyze Signal Integrity")
         self.btn_drc = PillButton(card_act, label="Run KiCad DRC")
@@ -194,64 +207,83 @@ class ViaPathDialog(wx.Dialog):
         card_act.add(self.btn_bench, 0, wx.EXPAND)
         rail.Add(card_act, 0, wx.EXPAND)
         rail.AddStretchSpacer()
-
         body.Add(rail, 0, wx.EXPAND | wx.ALL, 12)
 
-        # Center Hero Canvas Column
+        # Center Hero PCB Preview
         center = wx.BoxSizer(wx.VERTICAL)
         layer_bar = wx.BoxSizer(wx.HORIZONTAL)
         self.layer_checks = {}
-        for lname in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]:
-            chk = wx.CheckBox(self, label=lname)
+        for lname in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
+            chk = wx.CheckBox(top_pane, label=lname)
             chk.SetForegroundColour(TEXT_SECONDARY)
             chk.SetFont(ui_font(8, bold=True))
             chk.SetValue(lname in self.stackup.copper_layer_names)
             chk.Bind(wx.EVT_CHECKBOX, lambda e, n=lname: self.canvas.set_layer_visible(n, e.IsChecked()))
             self.layer_checks[lname] = chk
-            layer_bar.Add(chk, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 12)
+            layer_bar.Add(chk, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
 
-        chk_rats = wx.CheckBox(self, label="Ratsnest")
+        chk_rats = wx.CheckBox(top_pane, label="Ratsnest")
         chk_rats.SetForegroundColour(TEXT_SECONDARY)
         chk_rats.SetFont(ui_font(8))
         chk_rats.SetValue(True)
         chk_rats.Bind(wx.EVT_CHECKBOX, lambda e: self.canvas.set_ratsnest_visible(e.IsChecked()))
-        layer_bar.Add(chk_rats, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 12)
+        layer_bar.Add(chk_rats, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
+
+        chk_lbls = wx.CheckBox(top_pane, label="Refs")
+        chk_lbls.SetForegroundColour(TEXT_SECONDARY)
+        chk_lbls.SetFont(ui_font(8))
+        chk_lbls.SetValue(True)
+        chk_lbls.Bind(wx.EVT_CHECKBOX, lambda e: self.canvas.set_labels_visible(e.IsChecked()))
+        layer_bar.Add(chk_lbls, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
 
         layer_bar.AddStretchSpacer()
-        self.lbl_hover = wx.StaticText(self, label="Ready")
+        # Fixed-width hover box avoids layout jitter while moving mouse across traces
+        self.lbl_hover = wx.StaticText(top_pane, label="Ready", size=(330, -1), style=wx.ALIGN_RIGHT | wx.ST_NO_AUTORESIZE)
         self.lbl_hover.SetFont(ui_font(8, mono=True))
         self.lbl_hover.SetForegroundColour(ACCENT_CYAN)
-        layer_bar.Add(self.lbl_hover, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 12)
+        layer_bar.Add(self.lbl_hover, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
 
-        btn_fit = PillButton(self, label="Fit", min_width=52)
+        btn_fit = PillButton(top_pane, label="Fit", min_width=48, height=26)
         btn_fit.Bind(wx.EVT_BUTTON, lambda e: self.canvas.zoom_fit())
         layer_bar.Add(btn_fit, 0, wx.ALIGN_CENTER_VERTICAL)
         center.Add(layer_bar, 0, wx.EXPAND | wx.BOTTOM, 6)
 
-        canvas_wrap = CardPanel(self, padding=2)
-        self.canvas = BoardPreviewCanvas(canvas_wrap, board=self.board, hover_callback=lambda s: self.lbl_hover.SetLabel(s))
-        canvas_wrap.add(self.canvas, 1, wx.EXPAND)
-        center.Add(canvas_wrap, 1, wx.EXPAND)
+        # Direct bordered container (no extra nested repainting CardPanel!)
+        canvas_border = wx.Panel(top_pane)
+        canvas_border.SetBackgroundColour(BORDER)
+        cbs = wx.BoxSizer(wx.VERTICAL)
+        self.canvas = BoardPreviewCanvas(canvas_border, board=self.board, hover_callback=self._on_hover)
+        cbs.Add(self.canvas, 1, wx.EXPAND | wx.ALL, 1)
+        canvas_border.SetSizer(cbs)
+        center.Add(canvas_border, 1, wx.EXPAND)
 
-        # Progress bar below canvas
-        self.gauge = wx.Gauge(self, range=100, size=(-1, 8))
-        self.lbl_status = wx.StaticText(self, label="All wires auto-classified using IPC-2221 / IPC-2141 / EMC guidelines. Click Auto-Route to begin.")
+        self.gauge = wx.Gauge(top_pane, range=100, size=(-1, 7))
+        self.lbl_status = wx.StaticText(
+            top_pane,
+            label="Auto-classified with IPC-2221 / IPC-2141 / EMC rules (0.50 mm power, 0.30 mm signal defaults). Click Auto-Route.",
+        )
         self.lbl_status.SetFont(ui_font(8))
         self.lbl_status.SetForegroundColour(TEXT_SECONDARY)
-        center.Add(self.gauge, 0, wx.EXPAND | wx.TOP, 8)
-        center.Add(self.lbl_status, 0, wx.TOP, 4)
+        center.Add(self.gauge, 0, wx.EXPAND | wx.TOP, 6)
+        center.Add(self.lbl_status, 0, wx.TOP, 3)
 
         body.Add(center, 1, wx.EXPAND | wx.TOP | wx.RIGHT | wx.BOTTOM, 12)
-        root.Add(body, 1, wx.EXPAND)
+        top_pane.SetSizer(body)
 
-        # ── Bottom Inspector Drawer ───────────────────────────────────
-        self.notebook = wx.Notebook(self)
-        self.notebook.SetMinSize((-1, 215))
+        # Bottom Inspector Drawer
+        bottom_pane = wx.Panel(self.splitter)
+        bottom_pane.SetBackgroundColour(BG_APP)
+        bs = wx.BoxSizer(wx.VERTICAL)
+        self.notebook = wx.Notebook(bottom_pane)
         self.notebook.AddPage(self._build_nets_tab(), "Auto-Detected Wire Types")
         self.notebook.AddPage(self._build_si_tab(), "SI Report")
         self.notebook.AddPage(self._build_rules_tab(), "Engineering Guidelines & DRC")
-        root.Add(self.notebook, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        bs.Add(self.notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        bottom_pane.SetSizer(bs)
 
+        self.splitter.SplitHorizontally(top_pane, bottom_pane, sashPosition=-210)
+        self.splitter.SetSashGravity(0.75)
+        root.Add(self.splitter, 1, wx.EXPAND)
         self.SetSizer(root)
 
         # Bindings
@@ -263,6 +295,9 @@ class ViaPathDialog(wx.Dialog):
         self.btn_si.Bind(wx.EVT_BUTTON, self._on_analyze_si)
         self.btn_drc.Bind(wx.EVT_BUTTON, self._on_run_drc)
         self.btn_bench.Bind(wx.EVT_BUTTON, self._on_benchmark_gpu)
+
+    def _on_hover(self, msg: str) -> None:
+        self.lbl_hover.SetLabel(msg)
 
     def _build_nets_tab(self) -> wx.Panel:
         panel = wx.Panel(self.notebook)
@@ -290,14 +325,14 @@ class ViaPathDialog(wx.Dialog):
         panel.SetBackgroundColour(BG_PANEL)
         s = wx.BoxSizer(wx.VERTICAL)
         self.txt_si = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY)
-        self.txt_si.SetBackgroundColour(BG_CANVAS_DARK := wx.Colour(11, 14, 20))
+        self.txt_si.SetBackgroundColour(BG_CANVAS)
         self.txt_si.SetForegroundColour(TEXT_PRIMARY)
         self.txt_si.SetFont(ui_font(9, mono=True))
         s.Add(self.txt_si, 1, wx.EXPAND | wx.ALL, 6)
 
         row = wx.BoxSizer(wx.HORIZONTAL)
-        b_md = PillButton(panel, label="Export Markdown", min_width=128)
-        b_js = PillButton(panel, label="Export JSON", min_width=110)
+        b_md = PillButton(panel, label="Export Markdown", min_width=132, height=28)
+        b_js = PillButton(panel, label="Export JSON", min_width=112, height=28)
         b_md.Bind(wx.EVT_BUTTON, self._on_export_md)
         b_js.Bind(wx.EVT_BUTTON, self._on_export_json)
         row.Add(b_md, 0, wx.RIGHT, 8)
@@ -313,10 +348,10 @@ class ViaPathDialog(wx.Dialog):
         rules_text = "\n".join(f"  ✓  {line}" for line in summary_guidelines_text())
         self.txt_rules = wx.TextCtrl(
             panel,
-            value="ACTIVE PCB ENGINEERING GUIDELINES:\n" + rules_text,
+            value="ACTIVE PCB ENGINEERING GUIDELINES (0.50 mm power / 0.30 mm signal defaults):\n" + rules_text,
             style=wx.TE_MULTILINE | wx.TE_READONLY,
         )
-        self.txt_rules.SetBackgroundColour(wx.Colour(11, 14, 20))
+        self.txt_rules.SetBackgroundColour(BG_CANVAS)
         self.txt_rules.SetForegroundColour(ACCENT_PRIMARY)
         self.txt_rules.SetFont(ui_font(9, mono=True))
         s.Add(self.txt_rules, 1, wx.EXPAND | wx.ALL, 6)
@@ -381,28 +416,36 @@ class ViaPathDialog(wx.Dialog):
         classify_nets(self.board, self.stackup, self.rules, preserve_existing=False)
         self._populate_nets_table()
         self._update_auto_summary()
-        self.canvas.Refresh()
-        self.lbl_status.SetLabel(f"Re-detected wire types and IPC/EMC rules for {len(self.board.net_rules)} nets.")
+        self.canvas.Refresh(False)
+        self.lbl_status.SetLabel(f"Re-detected wire types for {len(self.board.net_rules)} nets.")
 
     def _on_benchmark_gpu(self, evt: wx.CommandEvent) -> None:
-        self.lbl_status.SetLabel("Benchmarking GPU wave-propagation throughput...")
-        wx.Yield()
-        res = self.backend.benchmark(256, 256, min(4, max(1, self.stackup.layer_count)))
-        msg = (
+        self.btn_bench.Enable(False)
+        self.lbl_status.SetLabel("Benchmarking GPU...")
+
+        def worker():
+            res = self.backend.benchmark(256, 256, min(4, max(1, self.stackup.layer_count)))
+            wx.CallAfter(self._on_bench_done, res)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_bench_done(self, res: dict) -> None:
+        self.btn_bench.Enable(True)
+        self.txt_rules.AppendText(
             f"\n\nGPU BENCHMARK ({res['device']} — {res['backend']}):\n"
             f"  Grid: {res['grid']} | Sweeps: {res['sweeps']} | Elapsed: {res['elapsed_ms']:.2f} ms "
             f"| Throughput: {res['cells_per_ms']:.0f} cells/ms | Pooled buffer reuses: {res['buffer_reuses']}"
         )
-        self.txt_rules.AppendText(msg)
         self.notebook.SetSelection(2)
-        self.lbl_status.SetLabel(f"GPU benchmark: {res['elapsed_ms']:.1f} ms on {res['device']}.")
+        self.lbl_status.SetLabel(f"GPU benchmark: {res['elapsed_ms']:.2f} ms ({res['cells_per_ms']:.0f} cells/ms).")
 
-    def _on_route(self, evt: wx.CommandEvent) -> None:
+    def _on_route(self, evt) -> None:
         if self._routing_busy:
             return
         self._apply_mode_preset()
         self._routing_busy = True
         self.btn_route.Enable(False)
+        self.btn_route.SetLabel("Routing...")
         self.gauge.SetValue(5)
 
         def worker():
@@ -429,6 +472,7 @@ class ViaPathDialog(wx.Dialog):
     def _on_route_complete(self, tracks: List[Track], vias: List[Via], stats: RoutingStats, report: SIReport) -> None:
         self._routing_busy = False
         self.btn_route.Enable(True)
+        self.btn_route.SetLabel("Auto-Route")
         self.gauge.SetValue(100)
         self.last_stats = stats
         self.last_report = report
@@ -445,12 +489,13 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_status.SetLabel(
             f"Done • {stats.routed_connections}/{stats.total_connections} routed • "
             f"{stats.total_length_mm:.2f} mm • {stats.total_vias} vias • "
-            f"SI {report.score}/100 • {stats.gpu_kernel_ms:.0f} ms GPU ({stats.gpu_device})"
+            f"SI {report.score}/100 • {stats.gpu_kernel_ms:.0f} ms GPU"
         )
 
     def _on_route_error(self, err: str) -> None:
         self._routing_busy = False
         self.btn_route.Enable(True)
+        self.btn_route.SetLabel("Auto-Route")
         self.lbl_status.SetLabel(f"Error: {err}")
         wx.MessageBox(err, "ViaPath", wx.OK | wx.ICON_ERROR)
 
@@ -469,21 +514,31 @@ class ViaPathDialog(wx.Dialog):
         if not Path(kicad_cli).exists():
             wx.MessageBox("kicad-cli.exe not found.", "ViaPath", wx.OK | wx.ICON_WARNING)
             return
-        tmp_pcb = Path(self.board.source_path).with_suffix(".viapath_drc.kicad_pcb")
-        tmp_json = Path(self.board.source_path).with_suffix(".viapath_drc.json")
-        save_routed_kicad_pcb(self.board.source_path, tmp_pcb, self.board, self.board.tracks, self.board.vias)
-        try:
-            subprocess.run([kicad_cli, "pcb", "drc", "--format", "json", "--output", str(tmp_json), str(tmp_pcb)], check=False, capture_output=True)
-            if tmp_json.exists():
-                data = json.loads(tmp_json.read_text(encoding="utf-8"))
-                viols = [v for v in data.get("violations", []) if v.get("type") not in ("silk_over_copper", "silk_edge_clearance", "lib_footprint_mismatch", "lib_footprint_issues")]
-                unconn = data.get("unconnected_items", [])
-                self.txt_rules.AppendText(f"\n\nKICAD 10 DRC: {len(viols)} copper/clearance violation(s), {len(unconn)} unconnected item(s).")
-                self.notebook.SetSelection(2)
-                self.lbl_status.SetLabel(f"KiCad DRC: {len(viols)} violation(s), {len(unconn)} unconnected.")
-        finally:
-            tmp_pcb.unlink(missing_ok=True)
-            tmp_json.unlink(missing_ok=True)
+        self.btn_drc.Enable(False)
+        self.lbl_status.SetLabel("Running KiCad 10 DRC...")
+
+        def worker():
+            tmp_pcb = Path(self.board.source_path).with_suffix(".viapath_drc.kicad_pcb")
+            tmp_json = Path(self.board.source_path).with_suffix(".viapath_drc.json")
+            save_routed_kicad_pcb(self.board.source_path, tmp_pcb, self.board, self.board.tracks, self.board.vias)
+            try:
+                subprocess.run([kicad_cli, "pcb", "drc", "--format", "json", "--output", str(tmp_json), str(tmp_pcb)], check=False, capture_output=True)
+                if tmp_json.exists():
+                    data = json.loads(tmp_json.read_text(encoding="utf-8"))
+                    viols = [v for v in data.get("violations", []) if v.get("type") not in ("silk_over_copper", "silk_edge_clearance", "lib_footprint_mismatch", "lib_footprint_issues")]
+                    unconn = data.get("unconnected_items", [])
+                    wx.CallAfter(self._on_drc_done, len(viols), len(unconn))
+            finally:
+                tmp_pcb.unlink(missing_ok=True)
+                tmp_json.unlink(missing_ok=True)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_drc_done(self, n_viols: int, n_unconn: int) -> None:
+        self.btn_drc.Enable(True)
+        self.txt_rules.AppendText(f"\n\nKICAD 10 DRC: {n_viols} copper/clearance violation(s), {n_unconn} unconnected item(s).")
+        self.notebook.SetSelection(2)
+        self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
 
     def _on_apply(self, evt: wx.CommandEvent) -> None:
         if self.apply_callback is not None:
