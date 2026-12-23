@@ -50,13 +50,13 @@ def _copy_tree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
-def install(kicad_user_dir: Path | None = None) -> tuple[Path, Path]:
+def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> tuple[Path, Path | None]:
     base = kicad_user_dir or find_kicad_10_user_dir()
     icon_path = PROJECT_ROOT / "resources" / "viapath_icon.png"
     if not icon_path.exists():
         generate_icon(icon_path)
 
-    # 1. Modern KiCad 10/11 IPC API plugin
+    # 1. Modern KiCad 10/11 IPC API plugin (single primary installation)
     ipc_dst = base / "plugins" / "viapath"
     ipc_dst.mkdir(parents=True, exist_ok=True)
     for fname in ("plugin.json", "ipc_entry.py", "requirements.txt", "README.md"):
@@ -66,20 +66,26 @@ def install(kicad_user_dir: Path | None = None) -> tuple[Path, Path]:
     _copy_tree(PROJECT_ROOT / "viapath", ipc_dst / "viapath")
     _copy_tree(PROJECT_ROOT / "resources", ipc_dst / "resources")
 
-    # 2. Legacy KiCad 10 SWIG ActionPlugin (distinct outer folder avoids shadowing `viapath` pkg)
-    old_swig = base / "scripting" / "plugins" / "viapath"
-    if old_swig.exists():
-        shutil.rmtree(old_swig)
-    swig_dst = base / "scripting" / "plugins" / "viapath_swig"
-    swig_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(PROJECT_ROOT / "__init__.py", swig_dst / "__init__.py")
-    _copy_tree(PROJECT_ROOT / "viapath", swig_dst / "viapath")
-    _copy_tree(PROJECT_ROOT / "resources", swig_dst / "resources")
+    # Remove duplicate legacy SWIG plugins unless explicitly requested
+    for old_name in ("viapath", "viapath_swig"):
+        old_swig = base / "scripting" / "plugins" / old_name
+        if old_swig.exists():
+            shutil.rmtree(old_swig)
+
+    swig_dst: Path | None = None
+    if include_swig:
+        swig_dst = base / "scripting" / "plugins" / "viapath_swig"
+        swig_dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(PROJECT_ROOT / "__init__.py", swig_dst / "__init__.py")
+        _copy_tree(PROJECT_ROOT / "viapath", swig_dst / "viapath")
+        _copy_tree(PROJECT_ROOT / "resources", swig_dst / "resources")
 
     return ipc_dst, swig_dst
 
 
 if __name__ == "__main__":
-    ipc, swig = install()
-    print(f"Installed ViaPath IPC plugin  -> {ipc}")
-    print(f"Installed ViaPath SWIG plugin -> {swig}")
+    with_swig = "--with-swig" in sys.argv
+    ipc, swig = install(include_swig=with_swig)
+    print(f"Installed ViaPath (IPC) -> {ipc}")
+    if swig:
+        print(f"Installed ViaPath (SWIG) -> {swig}")
