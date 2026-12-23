@@ -157,11 +157,12 @@ class ViaPathDialog(wx.Dialog):
 
         # Left column: stackup & dielectric
         left = wx.StaticBoxSizer(wx.VERTICAL, panel, "Layer Stackup (1–4 Layers)")
+        left_box = left.GetStaticBox()
         fg = wx.FlexGridSizer(cols=2, hgap=10, vgap=8)
         fg.AddGrowableCol(1)
 
         preset_names = list(self.presets.keys())
-        self.choice_preset = wx.Choice(panel, choices=preset_names)
+        self.choice_preset = wx.Choice(left_box, choices=preset_names)
         # Pick matching layer count preset
         default_idx = 0
         for i, name in enumerate(preset_names):
@@ -171,71 +172,72 @@ class ViaPathDialog(wx.Dialog):
         self.choice_preset.SetSelection(default_idx)
         self.choice_preset.Bind(wx.EVT_CHOICE, self._on_preset_changed)
 
-        self.spin_er = wx.SpinCtrlDouble(panel, value=str(self.stackup.er), min=2.0, max=12.0, inc=0.1)
-        self.spin_temp_rise = wx.SpinCtrlDouble(panel, value=str(self.rules.temp_rise_c), min=5.0, max=40.0, inc=1.0)
-        self.spin_grid = wx.SpinCtrlDouble(panel, value=str(self.rules.grid_step_mm), min=0.08, max=0.5, inc=0.025)
-        self.spin_clearance = wx.SpinCtrlDouble(panel, value=str(self.rules.default_clearance_mm), min=0.12, max=1.0, inc=0.02)
-        self.spin_sig_w = wx.SpinCtrlDouble(panel, value=str(self.rules.default_signal_width_mm), min=0.12, max=1.0, inc=0.025)
-        self.spin_pwr_w = wx.SpinCtrlDouble(panel, value=str(self.rules.default_power_width_mm), min=0.3, max=4.0, inc=0.05)
+        self.spin_er = wx.SpinCtrlDouble(left_box, value=str(self.stackup.er), min=2.0, max=12.0, inc=0.1)
+        self.spin_temp_rise = wx.SpinCtrlDouble(left_box, value=str(self.rules.temp_rise_c), min=5.0, max=40.0, inc=1.0)
+        self.spin_grid = wx.SpinCtrlDouble(left_box, value=str(self.rules.grid_step_mm), min=0.08, max=0.5, inc=0.025)
+        self.spin_clearance = wx.SpinCtrlDouble(left_box, value=str(self.rules.default_clearance_mm), min=0.12, max=1.0, inc=0.02)
+        self.spin_sig_w = wx.SpinCtrlDouble(left_box, value=str(self.rules.default_signal_width_mm), min=0.12, max=1.0, inc=0.025)
+        self.spin_pwr_w = wx.SpinCtrlDouble(left_box, value=str(self.rules.default_power_width_mm), min=0.3, max=4.0, inc=0.05)
 
-        fg.Add(wx.StaticText(panel, label="Stackup Preset:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Stackup Preset:"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.choice_preset, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Dielectric εr:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Dielectric εr:"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_er, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Power ΔT Limit (°C):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Power ΔT Limit (°C):"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_temp_rise, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Routing Grid Step (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Routing Grid Step (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_grid, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Default Clearance (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Default Clearance (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_clearance, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Default Signal Width (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Default Signal Width (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_sig_w, 1, wx.EXPAND)
-        fg.Add(wx.StaticText(panel, label="Min Power Width (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        fg.Add(wx.StaticText(left_box, label="Min Power Width (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         fg.Add(self.spin_pwr_w, 1, wx.EXPAND)
         left.Add(fg, 0, wx.EXPAND | wx.ALL, 10)
 
         self.txt_imp_preview = wx.TextCtrl(
-            panel,
+            left_box,
             style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
             size=(-1, 150),
         )
         self.txt_imp_preview.SetFont(wx.Font(9, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
-        left.Add(wx.StaticText(panel, label="Computed Target Impedance Widths:"), 0, wx.LEFT | wx.TOP, 10)
+        left.Add(wx.StaticText(left_box, label="Computed Target Impedance Widths:"), 0, wx.LEFT | wx.TOP, 10)
         left.Add(self.txt_imp_preview, 1, wx.EXPAND | wx.ALL, 10)
 
         # Right column: routing & optimization controls
         right = wx.StaticBoxSizer(wx.VERTICAL, panel, "Routing Engine & Optimization")
+        right_box = right.GetStaticBox()
         rfg = wx.FlexGridSizer(cols=2, hgap=10, vgap=8)
         rfg.AddGrowableCol(1)
 
-        self.spin_ripup = wx.SpinCtrl(panel, value=str(self.rules.max_ripup_iterations), min=1, max=40)
-        self.spin_via_d = wx.SpinCtrlDouble(panel, value=str(self.rules.via_diameter_mm), min=0.4, max=1.5, inc=0.05)
-        self.spin_via_drill = wx.SpinCtrlDouble(panel, value=str(self.rules.via_drill_mm), min=0.2, max=0.8, inc=0.05)
-        self.spin_via_cost = wx.SpinCtrlDouble(panel, value=str(self.rules.via_cost), min=1.0, max=100.0, inc=2.0)
-        self.spin_edge = wx.SpinCtrlDouble(panel, value=str(self.rules.edge_clearance_mm), min=0.15, max=2.0, inc=0.05)
-        self.spin_xtalk_w = wx.SpinCtrlDouble(panel, value=str(self.rules.crosstalk_spacing_multiplier), min=1.0, max=6.0, inc=0.5)
+        self.spin_ripup = wx.SpinCtrl(right_box, value=str(self.rules.max_ripup_iterations), min=1, max=40)
+        self.spin_via_d = wx.SpinCtrlDouble(right_box, value=str(self.rules.via_diameter_mm), min=0.4, max=1.5, inc=0.05)
+        self.spin_via_drill = wx.SpinCtrlDouble(right_box, value=str(self.rules.via_drill_mm), min=0.2, max=0.8, inc=0.05)
+        self.spin_via_cost = wx.SpinCtrlDouble(right_box, value=str(self.rules.via_cost), min=1.0, max=100.0, inc=2.0)
+        self.spin_edge = wx.SpinCtrlDouble(right_box, value=str(self.rules.edge_clearance_mm), min=0.15, max=2.0, inc=0.05)
+        self.spin_xtalk_w = wx.SpinCtrlDouble(right_box, value=str(self.rules.crosstalk_spacing_multiplier), min=1.0, max=6.0, inc=0.5)
 
-        rfg.Add(wx.StaticText(panel, label="Max Rip-Up Iterations:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Max Rip-Up Iterations:"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_ripup, 1, wx.EXPAND)
-        rfg.Add(wx.StaticText(panel, label="Via Diameter (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Via Diameter (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_via_d, 1, wx.EXPAND)
-        rfg.Add(wx.StaticText(panel, label="Via Drill (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Via Drill (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_via_drill, 1, wx.EXPAND)
-        rfg.Add(wx.StaticText(panel, label="Via Penalty (Minimize Vias):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Via Penalty (Minimize Vias):"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_via_cost, 1, wx.EXPAND)
-        rfg.Add(wx.StaticText(panel, label="Board Edge Clearance (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Board Edge Clearance (mm):"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_edge, 1, wx.EXPAND)
-        rfg.Add(wx.StaticText(panel, label="Crosstalk Spacing Rule (×W):"), 0, wx.ALIGN_CENTER_VERTICAL)
+        rfg.Add(wx.StaticText(right_box, label="Crosstalk Spacing Rule (×W):"), 0, wx.ALIGN_CENTER_VERTICAL)
         rfg.Add(self.spin_xtalk_w, 1, wx.EXPAND)
         right.Add(rfg, 0, wx.EXPAND | wx.ALL, 10)
 
-        self.chk_gpu = wx.CheckBox(panel, label="Enable GPU Compute Acceleration (WGPU / Vulkan)")
+        self.chk_gpu = wx.CheckBox(right_box, label="Enable GPU Compute Acceleration (WGPU / Vulkan)")
         self.chk_gpu.SetValue(self.backend.info.available)
-        self.chk_vias = wx.CheckBox(panel, label="Allow Vias (Automatically disabled on 1-layer stackup)")
+        self.chk_vias = wx.CheckBox(right_box, label="Allow Vias (Automatically disabled on 1-layer stackup)")
         self.chk_vias.SetValue(self.stackup.layer_count > 1)
-        self.chk_smooth = wx.CheckBox(panel, label="Enable Length Minimization & Path Smoothing")
+        self.chk_smooth = wx.CheckBox(right_box, label="Enable Length Minimization & Path Smoothing")
         self.chk_smooth.SetValue(True)
-        self.chk_meander = wx.CheckBox(panel, label="Enable Differential Pair / Bus Length Matching")
+        self.chk_meander = wx.CheckBox(right_box, label="Enable Differential Pair / Bus Length Matching")
         self.chk_meander.SetValue(True)
 
         right.Add(self.chk_gpu, 0, wx.LEFT | wx.TOP, 10)
@@ -244,7 +246,7 @@ class ViaPathDialog(wx.Dialog):
         right.Add(self.chk_meander, 0, wx.LEFT | wx.TOP, 6)
 
         self.txt_gpu_bench = wx.TextCtrl(
-            panel,
+            right_box,
             value=f"Detected GPU: {self.backend.info.device_name}\n"
                   f"Backend: {self.backend.info.backend_name}\n"
                   f"Driver: {self.backend.info.driver}\n"
@@ -252,7 +254,7 @@ class ViaPathDialog(wx.Dialog):
             style=wx.TE_MULTILINE | wx.TE_READONLY,
             size=(-1, 120),
         )
-        right.Add(wx.StaticText(panel, label="Hardware Compute Status:"), 0, wx.LEFT | wx.TOP, 12)
+        right.Add(wx.StaticText(right_box, label="Hardware Compute Status:"), 0, wx.LEFT | wx.TOP, 12)
         right.Add(self.txt_gpu_bench, 1, wx.EXPAND | wx.ALL, 10)
 
         sizer.Add(left, 1, wx.EXPAND | wx.ALL, 8)
