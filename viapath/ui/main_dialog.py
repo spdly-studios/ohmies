@@ -219,9 +219,53 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_auto_summary.SetForegroundColour(TEXT_SECONDARY)
 
         card_cfg.add(lbl_mode, 0, wx.BOTTOM, 4)
-        card_cfg.add(self.choice_mode, 0, wx.EXPAND | wx.BOTTOM, 10)
+        card_cfg.add(self.choice_mode, 0, wx.EXPAND | wx.BOTTOM, 8)
         card_cfg.add(lbl_st, 0, wx.BOTTOM, 4)
-        card_cfg.add(self.choice_preset, 0, wx.EXPAND | wx.BOTTOM, 10)
+        card_cfg.add(self.choice_preset, 0, wx.EXPAND | wx.BOTTOM, 8)
+
+        # Compact user controls (smart defaults, hard >= 0.20 mm clearance floor)
+        self.chk_allow_vias = wx.CheckBox(card_cfg, label="Allow vias (adaptive)")
+        self.chk_allow_vias.SetForegroundColour(TEXT_PRIMARY)
+        self.chk_allow_vias.SetFont(ui_font(8, bold=True))
+        self.chk_allow_vias.SetValue(self.stackup.layer_count > 1)
+        self.chk_allow_vias.Enable(self.stackup.layer_count > 1)
+
+        ctrl_grid = wx.FlexGridSizer(cols=2, hgap=8, vgap=5)
+        ctrl_grid.AddGrowableCol(1)
+        lbl_clr = wx.StaticText(card_cfg, label="Min clear (mm)")
+        lbl_clr.SetForegroundColour(TEXT_SECONDARY)
+        lbl_clr.SetFont(ui_font(8))
+        self.spin_clr = wx.SpinCtrlDouble(card_cfg, value="0.20", min=0.20, max=1.50, inc=0.02)
+
+        lbl_pw = wx.StaticText(card_cfg, label="Power (mm)")
+        lbl_pw.SetForegroundColour(TEXT_SECONDARY)
+        lbl_pw.SetFont(ui_font(8))
+        self.spin_pwr = wx.SpinCtrlDouble(card_cfg, value="0.50", min=0.30, max=2.50, inc=0.05)
+
+        lbl_sw = wx.StaticText(card_cfg, label="Signal (mm)")
+        lbl_sw.SetForegroundColour(TEXT_SECONDARY)
+        lbl_sw.SetFont(ui_font(8))
+        self.spin_sig = wx.SpinCtrlDouble(card_cfg, value="0.30", min=0.15, max=1.00, inc=0.05)
+
+        for lbl, ctrl in ((lbl_clr, self.spin_clr), (lbl_pw, self.spin_pwr), (lbl_sw, self.spin_sig)):
+            ctrl_grid.Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL)
+            ctrl_grid.Add(ctrl, 1, wx.EXPAND)
+
+        toggles_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.chk_auto_pour = wx.CheckBox(card_cfg, label="Pour")
+        self.chk_auto_pour.SetForegroundColour(TEXT_SECONDARY)
+        self.chk_auto_pour.SetFont(ui_font(8))
+        self.chk_auto_pour.SetValue(True)
+        self.chk_auto_silk = wx.CheckBox(card_cfg, label="Silk")
+        self.chk_auto_silk.SetForegroundColour(TEXT_SECONDARY)
+        self.chk_auto_silk.SetFont(ui_font(8))
+        self.chk_auto_silk.SetValue(True)
+        toggles_row.Add(self.chk_auto_pour, 0, wx.RIGHT, 14)
+        toggles_row.Add(self.chk_auto_silk, 0)
+
+        card_cfg.add(self.chk_allow_vias, 0, wx.BOTTOM, 6)
+        card_cfg.add(ctrl_grid, 0, wx.EXPAND | wx.BOTTOM, 6)
+        card_cfg.add(toggles_row, 0, wx.BOTTOM, 8)
         card_cfg.add(self.lbl_auto_summary, 0, wx.EXPAND)
         rail.Add(card_cfg, 0, wx.EXPAND | wx.BOTTOM, 10)
 
@@ -516,15 +560,21 @@ class ViaPathDialog(wx.Dialog):
         cfg = DESIGN_GUIDELINES["modes"][key]
         self.rules.via_cost = float(cfg["via_cost"])
         self.rules.bend_cost = float(cfg["bend_cost"])
-        self.rules.max_ripup_iterations = int(cfg["max_ripup"])
-        self.rules.grid_step_mm = float(cfg["grid_step"])
-        self.rules.allow_vias = self.stackup.layer_count > 1
+        self.rules.max_ripup_iterations = max(14, int(cfg["max_ripup"]))
+        self.rules.grid_step_mm = min(float(cfg["grid_step"]), 0.125)
+        self.rules.default_clearance_mm = max(0.20, float(self.spin_clr.GetValue()))
+        self.rules.default_power_width_mm = max(0.30, float(self.spin_pwr.GetValue()))
+        self.rules.default_signal_width_mm = max(0.15, float(self.spin_sig.GetValue()))
+        self.rules.allow_vias = bool(self.chk_allow_vias.GetValue()) and (self.stackup.layer_count > 1)
 
     def _on_preset_changed(self, evt: wx.CommandEvent) -> None:
         name = self.choice_preset.GetStringSelection()
         if name in self.presets:
             self.stackup = self.presets[name]
-            self.rules.allow_vias = self.stackup.layer_count > 1
+            can_via = self.stackup.layer_count > 1
+            self.chk_allow_vias.Enable(can_via)
+            self.chk_allow_vias.SetValue(can_via)
+            self.rules.allow_vias = can_via
             classify_nets(self.board, self.stackup, self.rules, preserve_existing=False)
             self._populate_nets_table()
             self._update_auto_summary()
@@ -567,6 +617,8 @@ class ViaPathDialog(wx.Dialog):
             self.lbl_status.SetLabel("Stopping...")
             return
         self._apply_mode_preset()
+        want_pour = bool(self.chk_auto_pour.GetValue())
+        want_silk = bool(self.chk_auto_silk.GetValue())
         self._cancel_event.clear()
         self._routing_busy = True
         self.btn_route.SetLabel("Stop")
@@ -718,6 +770,8 @@ class ViaPathDialog(wx.Dialog):
             self._cancel_event.set()
             return
         self._apply_mode_preset()
+        want_pour = bool(self.chk_auto_pour.GetValue())
+        want_silk = bool(self.chk_auto_silk.GetValue())
         self._cancel_event.clear()
         self._routing_busy = True
         self.btn_full.SetLabel("Stop")
@@ -752,10 +806,19 @@ class ViaPathDialog(wx.Dialog):
                 tracks, vias, stats = router.route()
 
                 wx.CallAfter(self._on_progress, "4/5 Generating copper pours...", 0.86)
-                cpstats = generate_copper_pours(self.board, self.stackup)
+                if want_pour:
+                    cpstats = generate_copper_pours(self.board, self.stackup)
+                else:
+                    from ..copper_pour import CopperPourStats
+                    self.board.copper_pours = []
+                    cpstats = CopperPourStats()
 
                 wx.CallAfter(self._on_progress, "5/5 Placing silkscreen & auditing...", 0.92)
-                sstats = place_silkscreen(self.board)
+                if want_silk:
+                    sstats = place_silkscreen(self.board)
+                else:
+                    from ..silkscreen import SilkscreenStats
+                    sstats = SilkscreenStats()
                 report = analyze_signal_integrity(self.board, self.stackup, self.rules)
                 audit = audit_board_standards(self.board, self.stackup, self.rules)
                 wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit)

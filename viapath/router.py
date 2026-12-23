@@ -263,7 +263,8 @@ class ViaPathRouter:
         iso_mult_w: float,
     ) -> Tuple[np.ndarray, np.ndarray]:
         half_w = 0.5 * trace_width_mm
-        min_sep_mm = half_w + clearance_mm + max(0.08, self.step * 0.65)
+        # Include discretization margin so KiCad's exact Euclidean clearance stays >= 0.20mm
+        min_sep_mm = half_w + clearance_mm + max(0.10, self.step * 0.85)
         iso_mult = max(self.rules.crosstalk_spacing_multiplier, iso_mult_w)
         si_sep_mm = min_sep_mm + max(trace_width_mm, 0.22) * (iso_mult - 1.0)
         blocked, proximity = build_obstacle_and_proximity_parallel(
@@ -322,11 +323,12 @@ class ViaPathRouter:
         rule: NetRule,
         hist_weight: float = 1.0,
         si_weight: float = 1.0,
-        relax_clearance_mm: float = 0.0,
+        via_cost_override: Optional[float] = None,
     ) -> Optional[RoutedConnection]:
         nid = self._net_id(net_name)
         width_mm = max(self.rules.min_trace_width_mm, rule.trace_width_mm)
-        clearance_mm = max(0.14, rule.clearance_mm - relax_clearance_mm)
+        # HARD RULE: never violate minimum 0.20 mm clearance under any circumstance
+        clearance_mm = max(0.20, self.rules.default_clearance_mm, rule.clearance_mm)
 
         blocked, proximity = self._build_obstacle_and_proximity(
             copper_grid, nid, width_mm, clearance_mm, rule.isolation_mult_w
@@ -360,8 +362,9 @@ class ViaPathRouter:
         for z, gy, gx in src_cells:
             dist_init[z, gy, gx] = 0.0
 
-        # Apply per-net rule via penalty (keeps RF/Clock/Diff at 0 vias!)
-        via_cost_cells = (self.rules.via_cost * rule.via_penalty_mult) / max(0.08, self.step) * 0.125
+        # Scale via cost relative to grid step (honors adaptive-via escalation)
+        base_via_cost = self.rules.via_cost if via_cost_override is None else via_cost_override
+        via_cost_cells = (base_via_cost * rule.via_penalty_mult) / max(0.08, self.step) * 0.125
         dist_field, _ = self.backend.compute_distance_field(
             dist_init=dist_init,
             cost_grid=cost_grid,
@@ -652,7 +655,7 @@ class ViaPathRouter:
             return False
 
         nid = self._net_id(conn.net_name)
-        blocked, _ = self._build_obstacle_and_proximity(copper_grid, nid, seg.width_mm, rule.clearance_mm, 1.5)
+        blocked, _ = self._build_obstacle_and_proximity(copper_grid, nid, seg.width_mm, max(0.20, rule.clearance_mm), 1.5)
         ux, uy = (seg.x2_mm - seg.x1_mm) / seg_len, (seg.y2_mm - seg.y1_mm) / seg_len
         nx, ny = -uy, ux
         amp = min(2.2, max(0.25, extra_mm * 0.5))
@@ -712,20 +715,25 @@ class ViaPathRouter:
 
         task_order = [(t[2], t[3], t[4]) for t in all_tasks]
         max_iters = max(1, self.rules.max_ripup_iterations)
+        via_unlocked = False  # Once any via is required, relax conservative via penalty for best overall design
 
         for iteration in range(max_iters):
             if self._is_cancelled():
                 break
             stats.iterations_used = iteration + 1
+            mode_tag = "via" if (self.allow_vias and via_unlocked) else ("no-via first" if self.allow_vias else "no-via")
             self._emit(
-                f"Pass {iteration + 1}/{max_iters} · {self.backend.info.device_name} · {worker_count()} CPU threads",
+                f"Pass {iteration + 1}/{max_iters} ({mode_tag}) · {self.backend.info.device_name} · {worker_count()} CPU threads",
                 iteration / max(1, max_iters),
             )
             copper_grid = self._pad_net_grid.copy()
             routed: List[RoutedConnection] = []
             failed: List[Tuple[str, Pad, Pad]] = []
             hist_w = 0.0 if iteration == 0 else min(3.2, 0.45 * iteration)
-            si_w = 1.25 if iteration < 3 else 0.40
+            si_w = 1.45 if iteration < 4 else 0.70
+
+            # In Via mode: try strictly light/minimal vias on pass 0; once needed, drop penalty to ~8.0 for best design!
+            cur_via_cost = (8.0 if via_unlocked else self.rules.via_cost) if self.allow_vias else 9999.0
 
             for net_name, pa, pb in task_order:
                 if self._is_cancelled():
@@ -735,15 +743,23 @@ class ViaPathRouter:
                     net_name=net_name, pad_a=pa, pad_b=pb,
                     copper_grid=copper_grid, rule=rule,
                     hist_weight=hist_w, si_weight=si_w,
+                    via_cost_override=cur_via_cost,
                 )
-                if conn is None and iteration >= max_iters // 2:
+                # Never relax clearance below 0.20mm; if a connection fails on a via-enabled board,
+                # immediately unlock unrestricted adaptive via routing for clean geometry!
+                if conn is None and self.allow_vias and not via_unlocked:
+                    via_unlocked = True
+                    cur_via_cost = 8.0
                     conn = self._route_single_connection(
                         net_name=net_name, pad_a=pa, pad_b=pb,
                         copper_grid=copper_grid, rule=rule,
-                        hist_weight=hist_w, si_weight=0.0,
-                        relax_clearance_mm=min(0.04, max(0.0, rule.clearance_mm - 0.15)),
+                        hist_weight=hist_w, si_weight=si_w,
+                        via_cost_override=cur_via_cost,
                     )
                 if conn is not None:
+                    if conn.vias and self.allow_vias:
+                        via_unlocked = True
+                        cur_via_cost = 8.0
                     routed.append(conn)
                     self._commit_connection(copper_grid, conn)
                 else:
@@ -790,7 +806,8 @@ class ViaPathRouter:
                     copper_grid=temp_grid,
                     rule=rule,
                     hist_weight=0.0,
-                    si_weight=0.65,
+                    si_weight=0.85,
+                    via_cost_override=(8.0 if (self.allow_vias and via_unlocked) else self.rules.via_cost),
                 )
                 if new_conn is not None:
                     old_len = sum(t.length_mm for t in old_conn.tracks)
