@@ -85,19 +85,32 @@ def read_board_via_ipc(kboard) -> BoardModel:
             shape = "rect"
 
             if hasattr(kp, "pad_type"):
-                pt_str = str(kp.pad_type).lower()
-                if "pth" in pt_str or "thru" in pt_str:
-                    pad_type = "thru_hole"
-                    layers = ["*.Cu"]
-                elif "npth" in pt_str:
-                    pad_type = "np_thru_hole"
-                    layers = ["*.Cu"]
+                pt_val = kp.pad_type
+                if isinstance(pt_val, int):
+                    # KiCad IPC PadType enum: PT_PTH=1, PT_SMD=2, PT_EDGE_CONNECTOR=3, PT_NPTH=4
+                    if pt_val == 1:
+                        pad_type = "thru_hole"
+                        layers = ["*.Cu"]
+                    elif pt_val == 4:
+                        pad_type = "np_thru_hole"
+                        layers = ["*.Cu"]
+                else:
+                    pt_str = str(pt_val).lower()
+                    if "pth" in pt_str or "thru" in pt_str:
+                        pad_type = "thru_hole"
+                        layers = ["*.Cu"]
+                    elif "npth" in pt_str:
+                        pad_type = "np_thru_hole"
+                        layers = ["*.Cu"]
 
             ps = getattr(kp, "padstack", None)
             if ps is not None:
                 if getattr(ps, "drill", None) is not None and getattr(ps.drill, "diameter", None) is not None:
                     d_vec = ps.drill.diameter
                     drill = _safe_to_mm(d_vec.x if hasattr(d_vec, "x") else d_vec)
+                if drill > 0 and pad_type == "smd":
+                    pad_type = "thru_hole"
+                    layers = ["*.Cu"]
                 copper_layers = getattr(ps, "copper_layers", None)
                 if copper_layers:
                     cl0 = copper_layers[0]
@@ -105,13 +118,18 @@ def read_board_via_ipc(kboard) -> BoardModel:
                         sx = max(0.2, _safe_to_mm(cl0.size.x))
                         sy = max(0.2, _safe_to_mm(cl0.size.y))
                     if getattr(cl0, "shape", None) is not None:
-                        sh = str(cl0.shape).lower()
-                        if "circle" in sh:
-                            shape = "circle"
-                        elif "oval" in sh:
-                            shape = "oval"
-                        elif "roundrect" in sh:
-                            shape = "roundrect"
+                        sh_val = cl0.shape
+                        if isinstance(sh_val, int):
+                            # PadStackShape: CIRCLE=1, RECTANGLE=2, OVAL=3, TRAPEZOID=4, ROUNDRECT=5
+                            shape = {1: "circle", 2: "rect", 3: "oval", 5: "roundrect"}.get(sh_val, "rect")
+                        else:
+                            sh = str(sh_val).lower()
+                            if "circle" in sh:
+                                shape = "circle"
+                            elif "oval" in sh:
+                                shape = "oval"
+                            elif "roundrect" in sh:
+                                shape = "roundrect"
                     if pad_type == "smd" and hasattr(cl0, "layer"):
                         try:
                             lname = str(kboard.get_layer_name(cl0.layer))

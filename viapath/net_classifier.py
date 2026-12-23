@@ -11,7 +11,7 @@ from .power import ipc2221_trace_width_mm
 
 _GROUND_RE = re.compile(r"^(gnd|agnd|dgnd|pgnd|vss|avss|dvss|gnd\d*|0v|earth|shield)$", re.IGNORECASE)
 _POWER_RE = re.compile(
-    r"(^|/)(vcc|vdd|avdd|dvdd|vin|vbat|vbus|vsys|vref|pwr|power|3v3|3\.3v|5v|5\.0v|1v8|1\.8v|2v5|12v|24v|\+3v3|\+5v|\+12v|\+24v|\+3\.3v|\+1\.8v|\+vcc|\+vdd|v_\w+)(\d*|_|$)",
+    r"(^|/|[-_(])(vcc|vdd|avdd|dvdd|vin|vbat|vbus|vsys|vref|pwr|power|3v3|3\.3v|5v|5\.0v|1v8|1\.8v|2v5|12v|24v|\+3v3|\+5v|\+12v|\+24v|\+3\.3v|\+1\.8v|\+vcc|\+vdd|v_\w+)(\d*|[_)-]|$)",
     re.IGNORECASE,
 )
 _DIFF_POS_RE = re.compile(r"^(.+?)(_?d\+|_?p|\+|_pos)$", re.IGNORECASE)
