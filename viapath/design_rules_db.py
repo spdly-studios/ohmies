@@ -282,7 +282,7 @@ DESIGN_GUIDELINES: Dict[str, object] = {
     "rf_max_vias_recommended": 0,
     "modes": {
         "auto": {
-            "label": "Auto (Best Balance)",
+            "label": "Balanced",
             "via_cost": 22.0,
             "si_weight": 1.35,
             "bend_cost": 0.75,
@@ -290,7 +290,7 @@ DESIGN_GUIDELINES: Dict[str, object] = {
             "grid_step": 0.15,
         },
         "lowest_vias": {
-            "label": "Lowest Vias",
+            "label": "Fewest vias",
             "via_cost": 48.0,
             "si_weight": 1.0,
             "bend_cost": 0.65,
@@ -298,7 +298,7 @@ DESIGN_GUIDELINES: Dict[str, object] = {
             "grid_step": 0.15,
         },
         "max_si": {
-            "label": "Max Signal Integrity",
+            "label": "Signal integrity",
             "via_cost": 30.0,
             "si_weight": 2.4,
             "bend_cost": 0.90,
@@ -306,7 +306,7 @@ DESIGN_GUIDELINES: Dict[str, object] = {
             "grid_step": 0.125,
         },
         "high_density": {
-            "label": "High Density",
+            "label": "High density",
             "via_cost": 14.0,
             "si_weight": 0.65,
             "bend_cost": 0.50,

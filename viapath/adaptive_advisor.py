@@ -178,7 +178,7 @@ def apply_adaptive_profile(board: BoardModel, stackup: Stackup, rules: DesignRul
 
 
 def format_adaptive_profile_text(prof: BoardProfile) -> str:
-    lines = ["ADAPTIVE BRAIN PROFILE (AUTO-TUNED FROM YOUR BOARD):", ""]
+    lines = ["Board profile", ""]
     for d in prof.decisions:
-        lines.append(f"  • {d}")
+        lines.append(f"  - {d}")
     return "\n".join(lines)

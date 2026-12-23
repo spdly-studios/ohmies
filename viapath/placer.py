@@ -392,7 +392,7 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
                     px = tx
                     py = owner.y_mm + sy * (owner.height_mm * 0.5 + xtal.height_mm * 0.5 + 1.8)
                 _move_fp(xtal, pads, px, py)
-                xtal.placement_reason = f"Clock/crystal → ultra-tight beside {owner.ref} clock pins"
+                xtal.placement_reason = f"Beside {owner.ref} clock pins"
             else:
                 _move_fp(xtal, pads, tx, ty)
                 xtal.placement_reason = "Clock/crystal → beside clock pins"
@@ -410,7 +410,7 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
         if xtal is not None:
             _move_fp(cap, pads, xtal.x_mm + xtal.width_mm * 0.5 + cap.width_mm * 0.5 + 0.9, xtal.y_mm)
             _clamp_to_board(cap, pads, x0, y0, x1, y1, edge_margin_mm)
-            cap.placement_reason = f"Load cap → tight beside crystal {xtal.ref}"
+            cap.placement_reason = f"Beside crystal {xtal.ref}"
 
     # Step 7: Place switching inductors ultra-tight beside regulator IC
     for ind in fps:
@@ -421,7 +421,7 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
         if reg is not None:
             _move_fp(ind, pads, reg.x_mm + (reg.width_mm + ind.width_mm) * 0.5 + 1.5, reg.y_mm)
             _clamp_to_board(ind, pads, x0, y0, x1, y1, edge_margin_mm)
-            ind.placement_reason = f"Inductor → tight loop beside {reg.ref}"
+            ind.placement_reason = f"Beside {reg.ref}"
 
     # Step 8: Place bulk caps beside power regulators (or power input)
     for cap in fps:
@@ -432,7 +432,7 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
         if target is not None:
             _move_fp(cap, pads, target.x_mm, target.y_mm + (target.height_mm + cap.height_mm) * 0.5 + 1.4)
             _clamp_to_board(cap, pads, x0, y0, x1, y1, edge_margin_mm)
-            cap.placement_reason = f"Bulk cap → beside power stage {target.ref}"
+            cap.placement_reason = f"Beside {target.ref}"
 
     # Step 9: Pair decoupling capacitors directly to exact IC power pins!
     used_ic_pins: Set[int] = set()
@@ -475,7 +475,7 @@ def auto_place_board(board: BoardModel, edge_margin_mm: float = 1.6, part_margin
                 _clamp_to_board(cap, pads, x0, y0, x1, y1, edge_margin_mm)
                 dist = math.hypot(cap.x_mm - target_pad.x_mm, cap.y_mm - target_pad.y_mm)
                 l_nh = estimate_loop_inductance_nh(dist, return_multiplier=1.6)
-                cap.placement_reason = f"Decoupling cap → {dist:.1f}mm (~{l_nh:.1f}nH loop) from {target_pad.ref}.{target_pad.pad_number} ({target_pad.net_name})"
+                cap.placement_reason = f"{dist:.1f} mm (~{l_nh:.1f} nH loop) from {target_pad.ref}.{target_pad.pad_number} ({target_pad.net_name})"
                 stats.decoupling_caps_paired += 1
 
     # Step 10: Place LEDs near edge/resistor and resistors inline between endpoints

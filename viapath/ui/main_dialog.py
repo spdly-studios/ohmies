@@ -117,15 +117,14 @@ class ViaPathDialog(wx.Dialog):
         brand.SetFont(ui_font(15, bold=True))
         brand.SetForegroundColour(TEXT_PRIMARY)
 
-        gpu_text = f"● {self.backend.info.device_name}" if self.backend.info.available else "● CPU Fallback"
+        gpu_text = self.backend.info.device_name if self.backend.info.available else "CPU"
         lbl_gpu = wx.StaticText(topbar, label=gpu_text)
         lbl_gpu.SetFont(ui_font(8, bold=True))
         lbl_gpu.SetForegroundColour(ACCENT_PRIMARY if self.backend.info.available else ACCENT_AMBER)
 
         meta = (
-            f"{self.board.name}  •  {self.board.width_mm:.1f} × {self.board.height_mm:.1f} mm  •  "
-            f"{self.stackup.layer_count}L  •  {len(self.board.routable_nets())} nets  •  "
-            f"0.50mm PWR / 0.30mm SIG"
+            f"{self.board.name}  ·  {self.board.width_mm:.1f} × {self.board.height_mm:.1f} mm  ·  "
+            f"{self.stackup.layer_count}L  ·  {len(self.board.routable_nets())} nets"
         )
         lbl_meta = wx.StaticText(topbar, label=meta)
         lbl_meta.SetFont(ui_font(8))
@@ -133,7 +132,7 @@ class ViaPathDialog(wx.Dialog):
 
         self.btn_place = PillButton(topbar, label="Auto-Place", primary=False, min_width=102)
         self.btn_route = PillButton(topbar, label="Auto-Route", primary=True, min_width=116)
-        self.btn_apply = PillButton(topbar, label="Apply to Board", primary=False, min_width=118)
+        self.btn_apply = PillButton(topbar, label="Apply", primary=False, min_width=84)
         self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=70)
 
         tbs.Add(brand, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 16)
@@ -164,7 +163,7 @@ class ViaPathDialog(wx.Dialog):
 
         card_cfg = CardPanel(top_pane, padding=12)
         card_cfg.SetMinSize((272, -1))
-        lbl_mode = wx.StaticText(card_cfg, label="ROUTING STRATEGY")
+        lbl_mode = wx.StaticText(card_cfg, label="STRATEGY")
         lbl_mode.SetFont(ui_font(7, bold=True))
         lbl_mode.SetForegroundColour(TEXT_MUTED)
         modes_dict = DESIGN_GUIDELINES["modes"]
@@ -207,8 +206,8 @@ class ViaPathDialog(wx.Dialog):
         rail.Add(kpi_grid, 0, wx.EXPAND | wx.BOTTOM, 10)
 
         card_act = CardPanel(top_pane, padding=10)
-        self.btn_reclassify = PillButton(card_act, label="Re-Detect Wire Types")
-        self.btn_si = PillButton(card_act, label="Analyze Signal Integrity")
+        self.btn_reclassify = PillButton(card_act, label="Re-classify nets")
+        self.btn_si = PillButton(card_act, label="Analyze SI")
         self.btn_drc = PillButton(card_act, label="Run KiCad DRC")
         self.btn_bench = PillButton(card_act, label="Benchmark GPU")
         card_act.add(self.btn_reclassify, 0, wx.EXPAND | wx.BOTTOM, 6)
@@ -248,7 +247,7 @@ class ViaPathDialog(wx.Dialog):
 
         layer_bar.AddStretchSpacer()
         # Fixed-width hover box avoids layout jitter while moving mouse across traces
-        self.lbl_hover = wx.StaticText(top_pane, label="Ready", size=(330, -1), style=wx.ALIGN_RIGHT | wx.ST_NO_AUTORESIZE)
+        self.lbl_hover = wx.StaticText(top_pane, label="", size=(330, -1), style=wx.ALIGN_RIGHT | wx.ST_NO_AUTORESIZE)
         self.lbl_hover.SetFont(ui_font(8, mono=True))
         self.lbl_hover.SetForegroundColour(ACCENT_CYAN)
         layer_bar.Add(self.lbl_hover, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
@@ -268,10 +267,7 @@ class ViaPathDialog(wx.Dialog):
         center.Add(canvas_border, 1, wx.EXPAND)
 
         self.gauge = wx.Gauge(top_pane, range=100, size=(-1, 7))
-        self.lbl_status = wx.StaticText(
-            top_pane,
-            label="Auto-classified with IPC-2221 / IPC-2141 / EMC rules (0.50 mm power, 0.30 mm signal defaults). Click Auto-Route.",
-        )
+        self.lbl_status = wx.StaticText(top_pane, label="")
         self.lbl_status.SetFont(ui_font(8))
         self.lbl_status.SetForegroundColour(TEXT_SECONDARY)
         center.Add(self.gauge, 0, wx.EXPAND | wx.TOP, 6)
@@ -285,10 +281,10 @@ class ViaPathDialog(wx.Dialog):
         bottom_pane.SetBackgroundColour(BG_APP)
         bs = wx.BoxSizer(wx.VERTICAL)
         self.notebook = wx.Notebook(bottom_pane)
-        self.notebook.AddPage(self._build_nets_tab(), "Auto-Detected Wire Types")
-        self.notebook.AddPage(self._build_place_tab(), "Placement Plan")
-        self.notebook.AddPage(self._build_si_tab(), "SI Report")
-        self.notebook.AddPage(self._build_rules_tab(), "Engineering Guidelines & DRC")
+        self.notebook.AddPage(self._build_nets_tab(), "Nets")
+        self.notebook.AddPage(self._build_place_tab(), "Placement")
+        self.notebook.AddPage(self._build_si_tab(), "Signal Integrity")
+        self.notebook.AddPage(self._build_rules_tab(), "Standards & DRC")
         bs.Add(self.notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         bottom_pane.SetSizer(bs)
 
@@ -316,7 +312,7 @@ class ViaPathDialog(wx.Dialog):
         panel.SetBackgroundColour(BG_PANEL)
         s = wx.BoxSizer(wx.VERTICAL)
         self.net_grid = wx.grid.Grid(panel)
-        cols = ["Net", "Auto Wire Type", "Width", "Clear", "Iso", "Z0 (Ω)", "Vias Max", "Guideline", "Decision Rationale"]
+        cols = ["Net", "Type", "Width", "Clear", "Iso", "Z0 (Ω)", "Max vias", "Standard", "Notes"]
         self.net_grid.CreateGrid(0, len(cols))
         for i, c in enumerate(cols):
             self.net_grid.SetColLabelValue(i, c)
@@ -337,7 +333,7 @@ class ViaPathDialog(wx.Dialog):
         panel.SetBackgroundColour(BG_PANEL)
         s = wx.BoxSizer(wx.VERTICAL)
         self.place_grid = wx.grid.Grid(panel)
-        cols = ["Ref", "Value", "Role", "X (mm)", "Y (mm)", "Angle (°)", "Placement Rationale"]
+        cols = ["Ref", "Value", "Role", "X (mm)", "Y (mm)", "Angle (°)", "Notes"]
         self.place_grid.CreateGrid(0, len(cols))
         for i, c in enumerate(cols):
             self.place_grid.SetColLabelValue(i, c)
@@ -366,7 +362,7 @@ class ViaPathDialog(wx.Dialog):
 
     def _on_auto_place(self, evt) -> None:
         self.btn_place.Enable(False)
-        self.lbl_status.SetLabel("Running circuit-aware Auto-Placement...")
+        self.lbl_status.SetLabel("Placing footprints...")
         self.board.tracks = []
         self.board.vias = []
 
@@ -394,11 +390,11 @@ class ViaPathDialog(wx.Dialog):
         self._refresh_standards_tab()
         self.notebook.SetSelection(1)
         self.lbl_status.SetLabel(
-            f"Auto-Placed {pstats.components_placed} parts • "
-            f"{pstats.decoupling_caps_paired} decoupling caps paired • "
-            f"{pstats.crystals_anchored} crystals anchored • "
+            f"{pstats.components_placed} parts · "
+            f"{pstats.decoupling_caps_paired} decap paired · "
+            f"{pstats.crystals_anchored} crystal anchored · "
             f"HPWL {pstats.hpwl_before_mm:.1f} → {pstats.hpwl_after_mm:.1f} mm "
-            f"({pstats.improvement_pct:+.1f}%) in {pstats.runtime_ms:.1f} ms"
+            f"({pstats.improvement_pct:+.1f}%) · {pstats.runtime_ms:.1f} ms"
         )
 
     def _build_si_tab(self) -> wx.Panel:
@@ -429,7 +425,7 @@ class ViaPathDialog(wx.Dialog):
         rules_text = "\n".join(f"  ✓  {line}" for line in summary_guidelines_text())
         self.txt_rules = wx.TextCtrl(
             panel,
-            value="ACTIVE PCB ENGINEERING GUIDELINES (0.50 mm power / 0.30 mm signal defaults):\n" + rules_text,
+            value="",
             style=wx.TE_MULTILINE | wx.TE_READONLY,
         )
         self.txt_rules.SetBackgroundColour(BG_CANVAS)
@@ -441,8 +437,10 @@ class ViaPathDialog(wx.Dialog):
 
     def _update_auto_summary(self) -> None:
         counts = Counter(r.wire_label for r in self.board.net_rules.values())
-        lines = [f"• {cnt}× {label}" for label, cnt in counts.most_common(6)]
-        self.lbl_auto_summary.SetLabel("\n".join(lines) if lines else "No routable nets")
+        lines = [f"{cnt}× {label}" for label, cnt in counts.most_common(6)]
+        self.lbl_auto_summary.SetLabel(
+            "\n".join(lines) if lines else "No multi-pad nets. Connect pads in the schematic and update the PCB."
+        )
 
     def _populate_nets_table(self) -> None:
         if self.net_grid.GetNumberRows() > 0:
@@ -570,9 +568,9 @@ class ViaPathDialog(wx.Dialog):
         self._refresh_standards_tab()
         audit = audit_board_standards(self.board, self.stackup, self.rules)
         self.lbl_status.SetLabel(
-            f"Done • {stats.routed_connections}/{stats.total_connections} routed • "
-            f"{stats.total_length_mm:.2f} mm • {stats.total_vias} vias • "
-            f"SI {report.score}/100 • Standards {audit.overall_score}/100 • {stats.gpu_kernel_ms:.0f} ms GPU"
+            f"{stats.routed_connections}/{stats.total_connections} routed · "
+            f"{stats.total_length_mm:.2f} mm · {stats.total_vias} vias · "
+            f"SI {report.score}/100 · Standards {audit.overall_score}/100 · {stats.gpu_kernel_ms:.0f} ms GPU"
         )
 
     def _on_route_error(self, err: str) -> None:
@@ -633,7 +631,7 @@ class ViaPathDialog(wx.Dialog):
             msg_parts.append(f"committed {nt} segments and {nv} vias")
             summary = " and ".join(msg_parts)
             self.lbl_status.SetLabel(f"Applied: {summary}.")
-            wx.MessageBox(f"ViaPath applied: {summary}.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
+            wx.MessageBox(f"Applied: {summary}.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
         elif self.board.source_path:
             if self._did_auto_place:
                 save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)

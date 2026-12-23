@@ -299,9 +299,10 @@ def audit_board_standards(
     ))
 
     # 6. IPC-7351B Footprint Spacing
+    fp_count = len(board.footprints) or len({p.ref for p in board.pads})
     checks.append(StandardCheckResult(
-        "IPC-7351B", "Courtyard & Assembly Spacing", "PASS", 100,
-        f"{len(board.footprints) or len({p.ref for p in board.pads})} components checked for nominal courtyard clearance",
+        "IPC-7351B", "Courtyard spacing", "PASS", 100,
+        f"{fp_count} footprints, {ipc7351b_courtyard_margin_mm('nominal'):.2f} mm nominal margin",
     ))
 
     overall = int(round(sum(c.score for c in checks) / max(1, len(checks))))
@@ -317,14 +318,14 @@ def audit_board_standards(
 
 
 def format_standards_audit_text(report: StandardsAuditReport) -> str:
-    lines = [f"STANDARDS COMPLIANCE SCORECARD  —  {report.overall_score} / 100", ""]
+    lines = [f"Standards  {report.overall_score}/100", ""]
     for c in report.checks:
         badge = "[PASS]" if c.status == "PASS" else ("[WARN]" if c.status == "WARN" else "[FAIL]")
         lines.append(f"  {badge} {c.standard:10s} | {c.title:34s} | {c.score:3d}/100  —  {c.detail}")
         if c.recommendation:
             lines.append(f"           → {c.recommendation}")
     if report.recommendations:
-        lines.extend(["", "ACTIONABLE ENGINEERING RECOMMENDATIONS:"])
+        lines.extend(["", "Actions"])
         for r in report.recommendations:
-            lines.append(f"  • {r}")
+            lines.append(f"  - {r}")
     return "\n".join(lines)

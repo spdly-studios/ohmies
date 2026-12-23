@@ -76,4 +76,4 @@ def test_adaptive_advisor_detects_mixed_signal_and_high_speed():
 
     audit = audit_board_standards(b, st, rules)
     assert 0 <= audit.overall_score <= 100
-    assert "STANDARDS COMPLIANCE SCORECARD" in format_standards_audit_text(audit)
+    assert f"Standards  {audit.overall_score}/100" in format_standards_audit_text(audit)

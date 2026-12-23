@@ -210,7 +210,7 @@ class BoardPreviewCanvas(wx.Panel):
         if self.board is None:
             dc.SetTextForeground(wx.Colour(148, 163, 184))
             dc.SetFont(ui_font(10))
-            dc.DrawText("No board loaded", 24, 24)
+            dc.DrawText("Open a .kicad_pcb board in KiCad to preview and route.", 24, 24)
             return
 
         w, h = self.GetClientSize()
@@ -343,7 +343,7 @@ class BoardPreviewCanvas(wx.Panel):
         # Bottom-left control hint
         dc.SetFont(ui_font(7))
         dc.SetTextForeground(wx.Colour(110, 124, 148))
-        dc.DrawText("Scroll: Zoom  •  Drag: Pan  •  Dbl-Click / F: Fit  •  R: Auto-Route", 12, max(8, h - 18))
+        dc.DrawText("Scroll zoom · Drag pan · F fit · R route", 12, max(8, h - 18))
 
     def _paint_fallback_dc(self, dc: wx.DC, x0: float, y0: float, x1: float, y1: float) -> None:
         sx0, sy0 = self._to_screen(x0, y0)
