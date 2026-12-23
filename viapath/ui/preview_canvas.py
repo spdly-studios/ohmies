@@ -48,6 +48,7 @@ class BoardPreviewCanvas(wx.Panel):
         self.show_ratsnest = True
         self.show_pads = True
         self.show_labels = True
+        self.silkscreen_placements = []
         self.zoom = 1.0
         self.pan_x = 0.0
         self.pan_y = 0.0
@@ -113,6 +114,10 @@ class BoardPreviewCanvas(wx.Panel):
 
     def set_labels_visible(self, visible: bool) -> None:
         self.show_labels = visible
+        self.Refresh(False)
+
+    def set_silkscreen_placements(self, placements) -> None:
+        self.silkscreen_placements = list(placements) if placements else []
         self.Refresh(False)
 
     def _apply_fit(self, w: int, h: int) -> None:
@@ -345,12 +350,19 @@ class BoardPreviewCanvas(wx.Panel):
             gc.SetPen(wx.TRANSPARENT_PEN)
             gc.DrawEllipse(vx - dd * 0.5, vy - dd * 0.5, dd, dd)
 
-        # Component reference labels (subtle silkscreen)
-        if self.show_labels and self.zoom >= 5.0:
+        # Component reference labels (uses placed silkscreen coordinates when available)
+        if self.show_labels and self.zoom >= 4.0:
             dc.SetFont(ui_font(7, bold=True))
-            dc.SetTextForeground(wx.Colour(215, 226, 238))
-            for ref, (sx_sum, sy_sum, cnt) in ref_centers.items():
-                dc.DrawText(ref, int(sx_sum / cnt - 8), int(sy_sum / cnt - 16))
+            if self.silkscreen_placements:
+                for sp in self.silkscreen_placements:
+                    sx, sy = self._to_screen(sp.x_mm, sp.y_mm)
+                    dc.SetTextForeground(wx.Colour(236, 242, 248) if sp.clean else wx.Colour(255, 183, 77))
+                    tw, th = dc.GetTextExtent(sp.ref)
+                    dc.DrawText(sp.ref, int(sx - tw * 0.5), int(sy - th * 0.5))
+            else:
+                dc.SetTextForeground(wx.Colour(215, 226, 238))
+                for ref, (sx_sum, sy_sum, cnt) in ref_centers.items():
+                    dc.DrawText(ref, int(sx_sum / cnt - 8), int(sy_sum / cnt - 16))
 
         # Bottom-left control hint
         dc.SetFont(ui_font(7))

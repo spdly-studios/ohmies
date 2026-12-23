@@ -22,6 +22,7 @@ from ..net_classifier import classify_nets
 from ..placer import auto_place_board
 from ..router import ViaPathRouter
 from ..si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
+from ..silkscreen import SilkscreenPlacement, place_silkscreen
 from ..stackup import get_stackup_presets, stackup_from_layer_names
 from ..standards_engine import audit_board_standards, format_standards_audit_text
 from .preview_canvas import BoardPreviewCanvas
@@ -53,6 +54,7 @@ class ViaPathDialog(wx.Dialog):
         board: BoardModel,
         apply_callback: Optional[Callable[[List[Track], List[Via]], Tuple[int, int]]] = None,
         place_callback: Optional[Callable[[List[Footprint]], int]] = None,
+        silk_callback: Optional[Callable[[List[SilkscreenPlacement]], int]] = None,
         mode_label: str = "",
     ):
         super().__init__(
@@ -67,7 +69,9 @@ class ViaPathDialog(wx.Dialog):
         self.board = board
         self.apply_callback = apply_callback
         self.place_callback = place_callback
+        self.silk_callback = silk_callback
         self._did_auto_place = False
+        self._silk_placements: List[SilkscreenPlacement] = []
         # Initialize GPU backend lazily off the UI thread so ViaPath opens instantaneously
         self.backend: Optional[ComputeBackend] = None
         self._gpu_ready = threading.Event()
@@ -151,16 +155,18 @@ class ViaPathDialog(wx.Dialog):
         lbl_meta.SetFont(ui_font(8))
         lbl_meta.SetForegroundColour(TEXT_SECONDARY)
 
-        self.btn_place = PillButton(topbar, label="Auto-Place", primary=False, min_width=102)
-        self.btn_route = PillButton(topbar, label="Auto-Route", primary=True, min_width=116)
-        self.btn_apply = PillButton(topbar, label="Apply", primary=False, min_width=84)
-        self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=70)
+        self.btn_place = PillButton(topbar, label="Auto-Place", primary=False, min_width=96)
+        self.btn_route = PillButton(topbar, label="Auto-Route", primary=False, min_width=98)
+        self.btn_full = PillButton(topbar, label="Full Flow", primary=True, min_width=102)
+        self.btn_apply = PillButton(topbar, label="Apply", primary=False, min_width=76)
+        self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=64)
 
         tbs.Add(brand, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 16)
         tbs.Add(self.lbl_gpu, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
         tbs.Add(lbl_meta, 1, wx.ALIGN_CENTER_VERTICAL)
-        tbs.Add(self.btn_place, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
-        tbs.Add(self.btn_route, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
+        tbs.Add(self.btn_place, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
+        tbs.Add(self.btn_route, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
+        tbs.Add(self.btn_full, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
         tbs.Add(self.btn_apply, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_close, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 14)
         topbar.SetSizer(tbs)
@@ -228,10 +234,12 @@ class ViaPathDialog(wx.Dialog):
 
         card_act = CardPanel(top_pane, padding=10)
         self.btn_reclassify = PillButton(card_act, label="Re-classify nets")
+        self.btn_silk = PillButton(card_act, label="Place silkscreen")
         self.btn_si = PillButton(card_act, label="Analyze SI")
         self.btn_drc = PillButton(card_act, label="Run KiCad DRC")
         self.btn_bench = PillButton(card_act, label="Benchmark GPU")
         card_act.add(self.btn_reclassify, 0, wx.EXPAND | wx.BOTTOM, 6)
+        card_act.add(self.btn_silk, 0, wx.EXPAND | wx.BOTTOM, 6)
         card_act.add(self.btn_si, 0, wx.EXPAND | wx.BOTTOM, 6)
         card_act.add(self.btn_drc, 0, wx.EXPAND | wx.BOTTOM, 6)
         card_act.add(self.btn_bench, 0, wx.EXPAND)
@@ -318,9 +326,11 @@ class ViaPathDialog(wx.Dialog):
         self.choice_preset.Bind(wx.EVT_CHOICE, self._on_preset_changed)
         self.btn_place.Bind(wx.EVT_BUTTON, self._on_auto_place)
         self.btn_route.Bind(wx.EVT_BUTTON, self._on_route)
+        self.btn_full.Bind(wx.EVT_BUTTON, self._on_full_flow)
         self.btn_apply.Bind(wx.EVT_BUTTON, self._on_apply)
         self.btn_close.Bind(wx.EVT_BUTTON, lambda e: self.EndModal(wx.ID_CLOSE))
         self.btn_reclassify.Bind(wx.EVT_BUTTON, self._on_reclassify)
+        self.btn_silk.Bind(wx.EVT_BUTTON, self._on_place_silk)
         self.btn_si.Bind(wx.EVT_BUTTON, self._on_analyze_si)
         self.btn_drc.Bind(wx.EVT_BUTTON, self._on_run_drc)
         self.btn_bench.Bind(wx.EVT_BUTTON, self._on_benchmark_gpu)
@@ -656,22 +666,153 @@ class ViaPathDialog(wx.Dialog):
         self.notebook.SetSelection(2)
         self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
 
+    def _on_place_silk(self, evt) -> None:
+        self.btn_silk.Enable(False)
+        self.lbl_status.SetLabel("Placing silkscreen...")
+
+        def worker():
+            sstats = place_silkscreen(self.board)
+            wx.CallAfter(self._on_silk_done, sstats)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_silk_done(self, sstats) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self.btn_silk.Enable(True)
+        self._silk_placements = sstats.placements
+        self.canvas.set_silkscreen_placements(sstats.placements)
+        self.lbl_status.SetLabel(
+            f"Silkscreen: {sstats.clean_labels}/{sstats.labels_placed} clean · "
+            f"{sstats.collisions_remaining} conflicts · {sstats.runtime_ms:.1f} ms"
+        )
+
+    def _on_full_flow(self, evt) -> None:
+        """One-click full PCB design flow: Place -> Route -> Silkscreen -> SI & Standards."""
+        if self._routing_busy:
+            self._cancel_event.set()
+            return
+        self._apply_mode_preset()
+        self._cancel_event.clear()
+        self._routing_busy = True
+        self.btn_full.SetLabel("Stop")
+        self.btn_place.Enable(False)
+        self.btn_route.Enable(False)
+        self.gauge.SetValue(5)
+
+        def worker():
+            try:
+                self._gpu_ready.wait(timeout=15.0)
+                backend = self.backend or ComputeBackend(prefer_gpu=True)
+                self.backend = backend
+
+                wx.CallAfter(self._on_progress, "1/4 Placing footprints...", 0.12)
+                self.board.tracks = []
+                self.board.vias = []
+                pstats = auto_place_board(self.board)
+                self._did_auto_place = True
+
+                wx.CallAfter(self._on_progress, "2/4 Classifying nets & applying standards...", 0.25)
+                classify_nets(self.board, self.stackup, self.rules)
+                prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
+
+                router = ViaPathRouter(
+                    board=self.board,
+                    stackup=self.stackup,
+                    rules=self.rules,
+                    backend=backend,
+                    progress_callback=lambda msg, f: wx.CallAfter(self._on_progress, f"3/4 {msg}", 0.28 + 0.56 * f),
+                    cancel_event=self._cancel_event,
+                )
+                tracks, vias, stats = router.route()
+
+                wx.CallAfter(self._on_progress, "4/4 Placing silkscreen & auditing...", 0.90)
+                sstats = place_silkscreen(self.board)
+                report = analyze_signal_integrity(self.board, self.stackup, self.rules)
+                audit = audit_board_standards(self.board, self.stackup, self.rules)
+                wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, sstats, report, prof, audit)
+            except Exception as exc:
+                wx.CallAfter(self._on_route_error, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_full_flow_done(self, pstats, tracks, vias, stats, sstats, report, prof, audit) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._routing_busy = False
+        self.btn_full.SetLabel("Full Flow")
+        self.btn_place.Enable(True)
+        self.btn_route.Enable(True)
+        self.gauge.SetValue(100)
+        self.last_stats = stats
+        self.last_report = report
+        self.board_profile = prof
+        self._silk_placements = sstats.placements
+
+        self._populate_nets_table()
+        self._populate_place_table()
+        self._update_auto_summary()
+        self.kpi_comp.set_value(f"{stats.completion_pct:.0f}%", ACCENT_PRIMARY if stats.completion_pct >= 99.9 else ACCENT_AMBER)
+        self.kpi_len.set_value(f"{stats.total_length_mm:.1f} mm")
+        self.kpi_vias.set_value(str(stats.total_vias), ACCENT_CYAN)
+        self.kpi_si.set_value(f"{report.score}/100", ACCENT_PRIMARY if report.score >= 85 else ACCENT_AMBER)
+        self.kpi_gpu.set_value(f"{stats.gpu_kernel_ms:.0f} ms")
+        self.kpi_total.set_value(f"{stats.runtime_ms:.0f} ms")
+
+        self.canvas.set_board(self.board)
+        self.canvas.set_silkscreen_placements(sstats.placements)
+        self.txt_si.SetValue(format_si_report_markdown(report))
+        self.txt_rules.SetValue(format_adaptive_profile_text(prof) + "\n\n" + format_standards_audit_text(audit))
+        self.lbl_status.SetLabel(
+            f"Placed {pstats.components_placed} ({pstats.overlaps_remaining} ov, {pstats.drill_conflicts_remaining} drill) · "
+            f"Routed {stats.routed_connections}/{stats.total_connections} ({stats.total_vias} vias) · "
+            f"Silk {sstats.clean_labels}/{sstats.labels_placed} · "
+            f"SI {report.score}/100 · Standards {audit.overall_score}/100"
+        )
+
     def _on_apply(self, evt: wx.CommandEvent) -> None:
-        msg_parts = []
-        if self.apply_callback is not None:
-            if self._did_auto_place and self.place_callback is not None:
-                np = self.place_callback(self.board.footprints)
-                msg_parts.append(f"moved {np} footprints")
-            nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
-            msg_parts.append(f"committed {nt} segments and {nv} vias")
-            summary = " and ".join(msg_parts)
-            self.lbl_status.SetLabel(f"Applied: {summary}.")
-            wx.MessageBox(f"Applied: {summary}.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
-        elif self.board.source_path:
-            if self._did_auto_place:
-                save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
-            save_routed_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.tracks, self.board.vias)
-            self.lbl_status.SetLabel(f"Saved board to {self.board.source_path}")
+        self.btn_apply.Enable(False)
+        self.lbl_status.SetLabel("Applying to KiCad...")
+
+        def worker():
+            try:
+                msg_parts = []
+                if self.apply_callback is not None:
+                    if self._did_auto_place and self.place_callback is not None:
+                        np_cnt = self.place_callback(self.board.footprints)
+                        msg_parts.append(f"moved {np_cnt} footprints")
+                    nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
+                    msg_parts.append(f"committed {nt} segments and {nv} vias")
+                    if self._silk_placements and self.silk_callback is not None:
+                        ns = self.silk_callback(self._silk_placements)
+                        msg_parts.append(f"placed {ns} silkscreen labels")
+                    summary = ", ".join(msg_parts)
+                elif self.board.source_path:
+                    if self._did_auto_place:
+                        save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
+                    save_routed_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.tracks, self.board.vias)
+                    summary = f"saved {self.board.source_path}"
+                else:
+                    summary = "nothing to apply"
+                wx.CallAfter(self._on_apply_done, summary)
+            except Exception as exc:
+                wx.CallAfter(self._on_apply_error, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_apply_done(self, summary: str) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self.btn_apply.Enable(True)
+        self.lbl_status.SetLabel(f"Applied: {summary}.")
+        wx.MessageBox(f"Applied: {summary}.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
+
+    def _on_apply_error(self, err: str) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self.btn_apply.Enable(True)
+        self.lbl_status.SetLabel(f"Apply error: {err}")
+        wx.MessageBox(err, "ViaPath", wx.OK | wx.ICON_ERROR)
 
     def _on_export_md(self, evt: wx.CommandEvent) -> None:
         if self.last_report is None:

@@ -226,6 +226,27 @@ def apply_routes_via_swig(
     return len(tracks), len(vias)
 
 
+def apply_silkscreen_via_swig(pboard, placements) -> int:
+    """Move/rotate/size footprint Reference silkscreen labels in legacy SWIG."""
+    import pcbnew
+
+    by_ref = {s.ref: s for s in placements}
+    count = 0
+    for kfp in pboard.GetFootprints():
+        ref = str(kfp.GetReference())
+        if ref not in by_ref:
+            continue
+        sp = by_ref[ref]
+        rf = kfp.Reference()
+        rf.SetPosition(pcbnew.VECTOR2I(pcbnew.FromMM(sp.x_mm), pcbnew.FromMM(sp.y_mm)))
+        rf.SetTextAngleDegrees(sp.angle_deg)
+        rf.SetTextSize(pcbnew.VECTOR2I(pcbnew.FromMM(sp.font_size_mm), pcbnew.FromMM(sp.font_size_mm)))
+        rf.SetTextThickness(pcbnew.FromMM(sp.thickness_mm))
+        count += 1
+    pcbnew.Refresh()
+    return count
+
+
 def apply_placements_via_swig(pboard, footprints: List[Footprint]) -> int:
     """Apply footprint positions/orientations to `pcbnew.BOARD`."""
     import pcbnew

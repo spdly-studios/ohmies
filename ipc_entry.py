@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 from pathlib import Path
+
+# Prevent crashes when libraries write to stdout/stderr under pythonw.exe
+if sys.stdout is None:
+    sys.stdout = io.StringIO()
+if sys.stderr is None:
+    sys.stderr = io.StringIO()
 
 # Ensure plugin root is importable when launched out-of-process by KiCad
 PLUGIN_ROOT = Path(__file__).resolve().parent
@@ -17,6 +24,7 @@ def main() -> int:
     from viapath.kicad_ipc import (
         apply_placements_via_ipc,
         apply_routes_via_ipc,
+        apply_silkscreen_via_ipc,
         connect_kicad,
         read_board_via_ipc,
     )
@@ -43,7 +51,10 @@ def main() -> int:
     def on_place(footprints):
         return apply_placements_via_ipc(kboard, footprints)
 
-    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, place_callback=on_place)
+    def on_silk(placements):
+        return apply_silkscreen_via_ipc(kboard, placements)
+
+    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, place_callback=on_place, silk_callback=on_silk)
     dlg.ShowModal()
     dlg.Destroy()
     return 0

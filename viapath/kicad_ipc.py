@@ -326,6 +326,42 @@ def apply_routes_via_ipc(
         raise
 
 
+def apply_silkscreen_via_ipc(kboard, placements) -> int:
+    """Move/rotate/size footprint Reference silkscreen labels live in KiCad 10."""
+    from kipy.geometry import Angle, Vector2
+    from kipy.util.units import from_mm
+
+    by_ref = {s.ref: s for s in placements}
+    to_update = []
+    for kfp in kboard.get_footprints():
+        ref = str(kfp.reference_field.text.value) if hasattr(kfp, "reference_field") else ""
+        if ref not in by_ref:
+            continue
+        sp = by_ref[ref]
+        txt = kfp.reference_field.text
+        txt.position = Vector2.from_xy(from_mm(sp.x_mm), from_mm(sp.y_mm))
+        if hasattr(txt, "attributes"):
+            if hasattr(txt.attributes, "angle"):
+                txt.attributes.angle = Angle.from_degrees(sp.angle_deg)
+            if hasattr(txt.attributes, "size"):
+                sz = from_mm(sp.font_size_mm)
+                txt.attributes.size = Vector2.from_xy(sz, sz)
+            if hasattr(txt.attributes, "stroke_width"):
+                txt.attributes.stroke_width = from_mm(sp.thickness_mm)
+        to_update.append(kfp)
+
+    if not to_update:
+        return 0
+    commit = kboard.begin_commit()
+    try:
+        kboard.update_items(to_update)
+        kboard.push_commit(commit, "ViaPath Silkscreen")
+        return len(to_update)
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+
+
 def apply_placements_via_ipc(kboard, footprints: List[Footprint]) -> int:
     """Apply footprint positions/orientations live in KiCad 10 inside one Undo step."""
     from kipy.geometry import Angle, Vector2
