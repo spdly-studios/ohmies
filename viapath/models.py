@@ -226,6 +226,43 @@ class Zone:
 
 
 @dataclass
+class Footprint:
+    """Component footprint position, rotation, and semantic placement role."""
+    ref: str
+    value: str = ""
+    x_mm: float = 0.0
+    y_mm: float = 0.0
+    angle_deg: float = 0.0
+    layer: str = "F.Cu"
+    width_mm: float = 4.0
+    height_mm: float = 4.0
+    pad_indices: List[int] = field(default_factory=list)
+    role: str = "component"  # "anchor_ic", "power_reg", "sensor_ic", "connector", "decoupling_cap", "bulk_cap", "crystal", "inductor", "led", "resistor", "mounting_hole", "component"
+    locked: bool = False
+    placement_reason: str = ""
+
+
+@dataclass
+class PlacementStats:
+    """Summary metrics from an intelligent auto-placement run."""
+    components_placed: int = 0
+    decoupling_caps_paired: int = 0
+    crystals_anchored: int = 0
+    connectors_edged: int = 0
+    hpwl_before_mm: float = 0.0
+    hpwl_after_mm: float = 0.0
+    overlaps_resolved: int = 0
+    runtime_ms: float = 0.0
+    reasons: Dict[str, str] = field(default_factory=dict)
+
+    @property
+    def improvement_pct(self) -> float:
+        if self.hpwl_before_mm <= 1e-6:
+            return 0.0
+        return 100.0 * (self.hpwl_before_mm - self.hpwl_after_mm) / self.hpwl_before_mm
+
+
+@dataclass
 class BoardModel:
     """Complete board representation decoupled from KiCad bindings."""
     name: str
@@ -237,6 +274,7 @@ class BoardModel:
     copper_layers: List[str] = field(default_factory=lambda: ["F.Cu", "B.Cu"])
     nets: Dict[str, int] = field(default_factory=dict)  # net_name -> net_code
     pads: List[Pad] = field(default_factory=list)
+    footprints: List[Footprint] = field(default_factory=list)
     tracks: List[Track] = field(default_factory=list)
     vias: List[Via] = field(default_factory=list)
     zones: List[Zone] = field(default_factory=list)

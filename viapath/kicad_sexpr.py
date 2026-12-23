@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
-from .models import BoardModel, Pad, Track, Via
+from .models import BoardModel, Footprint, Pad, Track, Via
 
 # Minimal fast S-expression tokenizer/parser
 _TOKEN_RE = re.compile(r'\(|\)|"(?:\\.|[^"\\])*"|[^\s()]+')
@@ -113,6 +113,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
 
     # Footprints & pads
     pads: List[Pad] = []
+    footprints: List[Footprint] = []
     for fp in _find_all(root, "footprint"):
         fp_at = _find_one(fp, "at")
         fx = _to_float(fp_at[1]) if fp_at and len(fp_at) >= 3 else 0.0
@@ -122,15 +123,22 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         ca, sa = math.cos(frad), math.sin(frad)
 
         ref = ""
+        val = ""
         for prop in _find_all(fp, "property"):
             if len(prop) >= 3 and prop[1] == "Reference":
                 ref = str(prop[2])
-                break
+            elif len(prop) >= 3 and prop[1] == "Value":
+                val = str(prop[2])
         if not ref:
             for ft in _find_all(fp, "fp_text"):
                 if len(ft) >= 3 and ft[1] == "reference":
                     ref = str(ft[2])
-                    break
+                elif len(ft) >= 3 and ft[1] == "value" and not val:
+                    val = str(ft[2])
+
+        fp_layer_n = _find_one(fp, "layer")
+        fp_layer = str(fp_layer_n[1]) if fp_layer_n and len(fp_layer_n) >= 2 else "F.Cu"
+        fp_pad_indices: List[int] = []
 
         for pn in _find_all(fp, "pad"):
             if len(pn) < 4:
@@ -170,6 +178,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
             elif p_net and len(p_net) >= 2:
                 net_name = code_to_net.get(_to_int(p_net[1]), "")
 
+            fp_pad_indices.append(len(pads))
             pads.append(Pad(
                 ref=ref,
                 pad_number=pad_num,
@@ -184,6 +193,16 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                 layers=layers,
                 angle_deg=prot,
             ))
+
+        footprints.append(Footprint(
+            ref=ref,
+            value=val,
+            x_mm=round(fx, 4),
+            y_mm=round(fy, 4),
+            angle_deg=frot,
+            layer=fp_layer,
+            pad_indices=fp_pad_indices,
+        ))
 
     # Tracks
     tracks: List[Track] = []
@@ -252,6 +271,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         copper_layers=cu_layer_names,
         nets=nets,
         pads=pads,
+        footprints=footprints,
         tracks=tracks,
         vias=vias,
         source_path=str(pcb_path),
@@ -339,4 +359,50 @@ def save_routed_kicad_pcb(
     new_text = text[:last_paren].rstrip() + "\n" + insertion + ")\n"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(new_text, encoding="utf-8")
+    return dst
+
+
+def save_placed_kicad_pcb(
+    source_path: str | Path,
+    dest_path: str | Path,
+    footprints: List[Footprint],
+) -> Path:
+    """Update footprint (at x y angle) entries in a KiCad 10 .kicad_pcb file."""
+    src = Path(source_path)
+    dst = Path(dest_path)
+    by_ref = {fp.ref: fp for fp in footprints}
+    lines = src.read_text(encoding="utf-8").splitlines()
+
+    in_fp = False
+    fp_depth = 0
+    at_idx: Optional[int] = None
+    cur_ref: Optional[str] = None
+
+    for idx, line in enumerate(lines):
+        stripped = line.lstrip()
+        if not in_fp and stripped.startswith("(footprint "):
+            in_fp = True
+            fp_depth = line.count("(") - line.count(")")
+            at_idx = None
+            cur_ref = None
+            continue
+        if in_fp:
+            if at_idx is None and fp_depth == 1 and stripped.startswith("(at "):
+                at_idx = idx
+            if cur_ref is None:
+                m = re.search(r'\(property\s+"Reference"\s+"([^"]+)"', stripped)
+                if not m:
+                    m = re.search(r'\(fp_text\s+reference\s+"([^"]+)"', stripped)
+                if m:
+                    cur_ref = m.group(1)
+            fp_depth += line.count("(") - line.count(")")
+            if fp_depth <= 0:
+                if cur_ref and cur_ref in by_ref and at_idx is not None:
+                    fp = by_ref[cur_ref]
+                    indent = lines[at_idx][: len(lines[at_idx]) - len(lines[at_idx].lstrip())]
+                    lines[at_idx] = f"{indent}(at {fp.x_mm:.4f} {fp.y_mm:.4f} {fp.angle_deg:.2f})"
+                in_fp = False
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dst

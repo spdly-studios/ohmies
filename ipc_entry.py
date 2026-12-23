@@ -14,7 +14,12 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 def main() -> int:
     import wx
-    from viapath.kicad_ipc import apply_routes_via_ipc, connect_kicad, read_board_via_ipc
+    from viapath.kicad_ipc import (
+        apply_placements_via_ipc,
+        apply_routes_via_ipc,
+        connect_kicad,
+        read_board_via_ipc,
+    )
     from viapath.ui.main_dialog import ViaPathDialog
 
     app = wx.App(False)
@@ -35,7 +40,10 @@ def main() -> int:
     def on_apply(tracks, vias):
         return apply_routes_via_ipc(kboard, tracks, vias, replace_existing=True)
 
-    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply)
+    def on_place(footprints):
+        return apply_placements_via_ipc(kboard, footprints)
+
+    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, place_callback=on_place)
     dlg.ShowModal()
     dlg.Destroy()
     return 0

@@ -8,9 +8,10 @@ import sys
 from pathlib import Path
 
 from .gpu_backend import ComputeBackend
-from .kicad_sexpr import load_kicad_pcb, save_routed_kicad_pcb
+from .kicad_sexpr import load_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
 from .models import DesignRules
 from .net_classifier import classify_nets
+from .placer import auto_place_board
 from .router import ViaPathRouter
 from .si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
 from .stackup import stackup_for_layers
@@ -63,6 +64,21 @@ def _cmd_route(args: argparse.Namespace) -> int:
     return 0 if stats.routed_connections == stats.total_connections else 2
 
 
+def _cmd_place(args: argparse.Namespace) -> int:
+    board = load_kicad_pcb(args.input)
+    pstats = auto_place_board(board)
+    out_path = Path(args.output) if args.output else Path(args.input).with_name(Path(args.input).stem + "_placed.kicad_pcb")
+    save_placed_kicad_pcb(args.input, out_path, board.footprints)
+    print(f"ViaPath auto-placed: {out_path}")
+    print(f"  Components:       {pstats.components_placed}")
+    print(f"  Decoupling caps:  {pstats.decoupling_caps_paired} paired next to IC power pins")
+    print(f"  Crystals/osc:     {pstats.crystals_anchored} anchored next to clock pins")
+    print(f"  Edge connectors:  {pstats.connectors_edged}")
+    print(f"  HPWL:             {pstats.hpwl_before_mm:.1f} -> {pstats.hpwl_after_mm:.1f} mm ({pstats.improvement_pct:+.1f}%)")
+    print(f"  Runtime:          {pstats.runtime_ms:.1f} ms")
+    return 0
+
+
 def _cmd_gui(args: argparse.Namespace) -> int:
     import wx
     from .ui.main_dialog import ViaPathDialog
@@ -100,6 +116,11 @@ def main(argv: list[str] | None = None) -> int:
     p_route.add_argument("--no-match", action="store_true")
     p_route.add_argument("--cpu", action="store_true")
     p_route.set_defaults(func=_cmd_route)
+
+    p_place = sub.add_parser("place", help="Circuit-aware auto-placement of footprints in a .kicad_pcb file")
+    p_place.add_argument("input")
+    p_place.add_argument("-o", "--output", default=None)
+    p_place.set_defaults(func=_cmd_place)
 
     p_gui = sub.add_parser("gui", help="Open interactive ViaPath wxPython dialog on a .kicad_pcb file")
     p_gui.add_argument("input")

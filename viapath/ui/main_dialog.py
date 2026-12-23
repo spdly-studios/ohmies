@@ -15,9 +15,10 @@ import wx.grid
 
 from ..design_rules_db import DESIGN_GUIDELINES, get_wire_profile, summary_guidelines_text
 from ..gpu_backend import ComputeBackend
-from ..kicad_sexpr import save_routed_kicad_pcb
-from ..models import BoardModel, DesignRules, RoutingStats, SIReport, Stackup, Track, Via
+from ..kicad_sexpr import save_placed_kicad_pcb, save_routed_kicad_pcb
+from ..models import BoardModel, DesignRules, Footprint, RoutingStats, SIReport, Stackup, Track, Via
 from ..net_classifier import classify_nets
+from ..placer import auto_place_board
 from ..router import ViaPathRouter
 from ..si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
 from ..stackup import get_stackup_presets, stackup_from_layer_names
@@ -49,6 +50,7 @@ class ViaPathDialog(wx.Dialog):
         parent: Optional[wx.Window],
         board: BoardModel,
         apply_callback: Optional[Callable[[List[Track], List[Via]], Tuple[int, int]]] = None,
+        place_callback: Optional[Callable[[List[Footprint]], int]] = None,
         mode_label: str = "",
     ):
         super().__init__(
@@ -62,6 +64,8 @@ class ViaPathDialog(wx.Dialog):
 
         self.board = board
         self.apply_callback = apply_callback
+        self.place_callback = place_callback
+        self._did_auto_place = False
         self.backend = ComputeBackend(prefer_gpu=True)
         self.presets = get_stackup_presets()
         self.stackup: Stackup = stackup_from_layer_names(board.copper_layers)
@@ -123,6 +127,7 @@ class ViaPathDialog(wx.Dialog):
         lbl_meta.SetFont(ui_font(8))
         lbl_meta.SetForegroundColour(TEXT_SECONDARY)
 
+        self.btn_place = PillButton(topbar, label="Auto-Place", primary=False, min_width=102)
         self.btn_route = PillButton(topbar, label="Auto-Route", primary=True, min_width=116)
         self.btn_apply = PillButton(topbar, label="Apply to Board", primary=False, min_width=118)
         self.btn_close = PillButton(topbar, label="Close", primary=False, min_width=70)
@@ -130,6 +135,7 @@ class ViaPathDialog(wx.Dialog):
         tbs.Add(brand, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 16)
         tbs.Add(lbl_gpu, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 18)
         tbs.Add(lbl_meta, 1, wx.ALIGN_CENTER_VERTICAL)
+        tbs.Add(self.btn_place, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_route, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_apply, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
         tbs.Add(self.btn_close, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 14)
@@ -276,6 +282,7 @@ class ViaPathDialog(wx.Dialog):
         bs = wx.BoxSizer(wx.VERTICAL)
         self.notebook = wx.Notebook(bottom_pane)
         self.notebook.AddPage(self._build_nets_tab(), "Auto-Detected Wire Types")
+        self.notebook.AddPage(self._build_place_tab(), "Placement Plan")
         self.notebook.AddPage(self._build_si_tab(), "SI Report")
         self.notebook.AddPage(self._build_rules_tab(), "Engineering Guidelines & DRC")
         bs.Add(self.notebook, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
@@ -288,6 +295,7 @@ class ViaPathDialog(wx.Dialog):
 
         # Bindings
         self.choice_preset.Bind(wx.EVT_CHOICE, self._on_preset_changed)
+        self.btn_place.Bind(wx.EVT_BUTTON, self._on_auto_place)
         self.btn_route.Bind(wx.EVT_BUTTON, self._on_route)
         self.btn_apply.Bind(wx.EVT_BUTTON, self._on_apply)
         self.btn_close.Bind(wx.EVT_BUTTON, lambda e: self.EndModal(wx.ID_CLOSE))
@@ -319,6 +327,64 @@ class ViaPathDialog(wx.Dialog):
         s.Add(self.net_grid, 1, wx.EXPAND | wx.ALL, 6)
         panel.SetSizer(s)
         return panel
+
+    def _build_place_tab(self) -> wx.Panel:
+        panel = wx.Panel(self.notebook)
+        panel.SetBackgroundColour(BG_PANEL)
+        s = wx.BoxSizer(wx.VERTICAL)
+        self.place_grid = wx.grid.Grid(panel)
+        cols = ["Ref", "Value", "Role", "X (mm)", "Y (mm)", "Angle (°)", "Placement Rationale"]
+        self.place_grid.CreateGrid(0, len(cols))
+        for i, c in enumerate(cols):
+            self.place_grid.SetColLabelValue(i, c)
+        self.place_grid.SetRowLabelSize(0)
+        self.place_grid.EnableEditing(False)
+        self.place_grid.SetDefaultCellBackgroundColour(BG_ELEVATED)
+        self.place_grid.SetDefaultCellTextColour(TEXT_PRIMARY)
+        self.place_grid.SetLabelBackgroundColour(BG_PANEL)
+        self.place_grid.SetLabelTextColour(TEXT_SECONDARY)
+        self.place_grid.SetGridLineColour(BORDER)
+        self.place_grid.SetDefaultCellFont(ui_font(8))
+        s.Add(self.place_grid, 1, wx.EXPAND | wx.ALL, 6)
+        panel.SetSizer(s)
+        return panel
+
+    def _populate_place_table(self) -> None:
+        if self.place_grid.GetNumberRows() > 0:
+            self.place_grid.DeleteRows(0, self.place_grid.GetNumberRows())
+        fps = sorted(self.board.footprints, key=lambda f: f.ref)
+        self.place_grid.AppendRows(len(fps))
+        for r, fp in enumerate(fps):
+            vals = [fp.ref, fp.value, fp.role, f"{fp.x_mm:.2f}", f"{fp.y_mm:.2f}", f"{fp.angle_deg:.0f}", fp.placement_reason]
+            for c, v in enumerate(vals):
+                self.place_grid.SetCellValue(r, c, v)
+        self.place_grid.AutoSizeColumns()
+
+    def _on_auto_place(self, evt) -> None:
+        self.btn_place.Enable(False)
+        self.lbl_status.SetLabel("Running circuit-aware Auto-Placement...")
+        self.board.tracks = []
+        self.board.vias = []
+
+        def worker():
+            pstats = auto_place_board(self.board)
+            wx.CallAfter(self._on_place_done, pstats)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_place_done(self, pstats) -> None:
+        self.btn_place.Enable(True)
+        self._did_auto_place = True
+        self._populate_place_table()
+        self.canvas.set_board(self.board)
+        self.notebook.SetSelection(1)
+        self.lbl_status.SetLabel(
+            f"Auto-Placed {pstats.components_placed} parts • "
+            f"{pstats.decoupling_caps_paired} decoupling caps paired • "
+            f"{pstats.crystals_anchored} crystals anchored • "
+            f"HPWL {pstats.hpwl_before_mm:.1f} → {pstats.hpwl_after_mm:.1f} mm "
+            f"({pstats.improvement_pct:+.1f}%) in {pstats.runtime_ms:.1f} ms"
+        )
 
     def _build_si_tab(self) -> wx.Panel:
         panel = wx.Panel(self.notebook)
@@ -541,13 +607,21 @@ class ViaPathDialog(wx.Dialog):
         self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
 
     def _on_apply(self, evt: wx.CommandEvent) -> None:
+        msg_parts = []
         if self.apply_callback is not None:
+            if self._did_auto_place and self.place_callback is not None:
+                np = self.place_callback(self.board.footprints)
+                msg_parts.append(f"moved {np} footprints")
             nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
-            self.lbl_status.SetLabel(f"Applied {nt} segments and {nv} vias to KiCad.")
-            wx.MessageBox(f"Committed {nt} segments and {nv} vias to KiCad.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
+            msg_parts.append(f"committed {nt} segments and {nv} vias")
+            summary = " and ".join(msg_parts)
+            self.lbl_status.SetLabel(f"Applied: {summary}.")
+            wx.MessageBox(f"ViaPath applied: {summary}.", "ViaPath", wx.OK | wx.ICON_INFORMATION)
         elif self.board.source_path:
+            if self._did_auto_place:
+                save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
             save_routed_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.tracks, self.board.vias)
-            self.lbl_status.SetLabel(f"Saved routed board to {self.board.source_path}")
+            self.lbl_status.SetLabel(f"Saved board to {self.board.source_path}")
 
     def _on_export_md(self, evt: wx.CommandEvent) -> None:
         if self.last_report is None:

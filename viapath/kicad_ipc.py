@@ -9,7 +9,7 @@ import logging
 import os
 from typing import Dict, List, Optional, Tuple
 
-from .models import BoardModel, Pad, Track, Via
+from .models import BoardModel, Footprint, Pad, Track, Via
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +59,20 @@ def read_board_via_ipc(kboard) -> BoardModel:
             continue
 
     pads: List[Pad] = []
-    # Map footprints to references if available
+    footprints: List[Footprint] = []
     pad_ref_map: Dict[str, str] = {}
+    fp_by_ref: Dict[str, Footprint] = {}
     try:
         for fp in kboard.get_footprints():
             ref = str(fp.reference_field.text.value) if hasattr(fp, "reference_field") else ""
+            val = str(fp.value_field.text.value) if hasattr(fp, "value_field") else ""
+            fx = _safe_to_mm(fp.position.x)
+            fy = _safe_to_mm(fp.position.y)
+            frot = float(fp.orientation.degrees) if hasattr(fp, "orientation") and hasattr(fp.orientation, "degrees") else 0.0
+            fmodel = Footprint(ref=ref, value=val, x_mm=round(fx, 4), y_mm=round(fy, 4), angle_deg=frot)
+            footprints.append(fmodel)
+            if ref:
+                fp_by_ref[ref] = fmodel
             if hasattr(fp, "definition") and hasattr(fp.definition, "pads"):
                 for p in fp.definition.pads:
                     if hasattr(p, "id"):
@@ -221,6 +230,7 @@ def read_board_via_ipc(kboard) -> BoardModel:
         copper_layers=cu_layers,
         nets=nets_map,
         pads=pads,
+        footprints=footprints,
         tracks=tracks,
         vias=vias,
         metadata={"api": "ipc"},
@@ -271,6 +281,35 @@ def apply_routes_via_ipc(
 
         kboard.push_commit(commit, "ViaPath GPU Autoroute")
         return len(tracks), len(vias)
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+
+
+def apply_placements_via_ipc(kboard, footprints: List[Footprint]) -> int:
+    """Apply footprint positions/orientations live in KiCad 10 inside one Undo step."""
+    from kipy.geometry import Angle, Vector2
+    from kipy.util.units import from_mm
+
+    by_ref = {fp.ref: fp for fp in footprints if not fp.locked}
+    to_update = []
+    for kfp in kboard.get_footprints():
+        ref = str(kfp.reference_field.text.value) if hasattr(kfp, "reference_field") else ""
+        if ref not in by_ref:
+            continue
+        target = by_ref[ref]
+        kfp.position = Vector2.from_xy(from_mm(target.x_mm), from_mm(target.y_mm))
+        if hasattr(kfp, "orientation"):
+            kfp.orientation = Angle.from_degrees(target.angle_deg)
+        to_update.append(kfp)
+
+    if not to_update:
+        return 0
+    commit = kboard.begin_commit()
+    try:
+        kboard.update_items(to_update)
+        kboard.push_commit(commit, "ViaPath Auto-Place")
+        return len(to_update)
     except Exception:
         kboard.drop_commit(commit)
         raise

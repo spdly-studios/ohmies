@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import List, Tuple
 
-from .models import BoardModel, Pad, Track, Via
+from .models import BoardModel, Footprint, Pad, Track, Via
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +37,12 @@ def read_board_via_swig(pboard) -> BoardModel:
         nets_map[str(netinfo.GetNetname())] = int(code)
 
     pads: List[Pad] = []
+    footprints: List[Footprint] = []
     for fp in pboard.GetFootprints():
         ref = str(fp.GetReference())
+        val = str(fp.GetValue())
+        fpos = fp.GetPosition()
+        fp_indices: List[int] = []
         for kp in fp.Pads():
             pos = kp.GetPosition()
             sz = kp.GetSize()
@@ -65,6 +69,7 @@ def read_board_via_swig(pboard) -> BoardModel:
             else:
                 shape = "rect"
 
+            fp_indices.append(len(pads))
             pads.append(Pad(
                 ref=ref,
                 pad_number=str(kp.GetNumber()),
@@ -79,6 +84,14 @@ def read_board_via_swig(pboard) -> BoardModel:
                 layers=layers,
                 angle_deg=float(kp.GetOrientationDegrees()),
             ))
+        footprints.append(Footprint(
+            ref=ref,
+            value=val,
+            x_mm=round(float(to_mm(fpos.x)), 4),
+            y_mm=round(float(to_mm(fpos.y)), 4),
+            angle_deg=float(fp.GetOrientationDegrees()),
+            pad_indices=fp_indices,
+        ))
 
     # Board outline bbox
     bbox = pboard.GetBoardEdgesBoundingBox()
@@ -134,6 +147,7 @@ def read_board_via_swig(pboard) -> BoardModel:
         copper_layers=cu_layers,
         nets=nets_map,
         pads=pads,
+        footprints=footprints,
         tracks=tracks,
         vias=vias,
         source_path=fname or None,
@@ -183,6 +197,24 @@ def apply_routes_via_swig(
     return len(tracks), len(vias)
 
 
+def apply_placements_via_swig(pboard, footprints: List[Footprint]) -> int:
+    """Apply footprint positions/orientations to `pcbnew.BOARD`."""
+    import pcbnew
+
+    by_ref = {fp.ref: fp for fp in footprints if not fp.locked}
+    count = 0
+    for kfp in pboard.GetFootprints():
+        ref = str(kfp.GetReference())
+        if ref not in by_ref:
+            continue
+        target = by_ref[ref]
+        kfp.SetPosition(pcbnew.VECTOR2I(pcbnew.FromMM(target.x_mm), pcbnew.FromMM(target.y_mm)))
+        kfp.SetOrientationDegrees(target.angle_deg)
+        count += 1
+    pcbnew.Refresh()
+    return count
+
+
 def register_action_plugin() -> None:
     """Register ViaPath as a legacy KiCad 10 SWIG ActionPlugin.
 
@@ -225,8 +257,11 @@ def register_action_plugin() -> None:
             def on_apply(tracks, vias):
                 return apply_routes_via_swig(pboard, tracks, vias, replace_existing=True)
 
+            def on_place(footprints):
+                return apply_placements_via_swig(pboard, footprints)
+
             parent = wx.GetTopLevelWindows()[0] if wx.GetTopLevelWindows() else None
-            dlg = ViaPathDialog(parent, board=board_model, apply_callback=on_apply)
+            dlg = ViaPathDialog(parent, board=board_model, apply_callback=on_apply, place_callback=on_place)
             dlg.ShowModal()
             dlg.Destroy()
 
