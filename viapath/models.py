@@ -146,6 +146,14 @@ class NetRule:
     priority: int = 50  # Lower routes first
     max_length_mm: Optional[float] = None
     max_vias: Optional[int] = None
+    # Design-rules knowledge-base metadata (populated automatically)
+    wire_profile: str = "UART_IO"
+    wire_label: str = "Signal / IO"
+    isolation_mult_w: float = 2.5
+    via_penalty_mult: float = 1.0
+    prefer_single_layer: bool = False
+    guideline_ref: str = "IPC-2221"
+    decision_rationale: str = ""
 
 
 @dataclass

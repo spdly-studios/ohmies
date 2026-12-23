@@ -27,7 +27,7 @@ def main() -> int:
             f"Could not connect to KiCad 10 IPC API.\n\n"
             f"Make sure 'Enable KiCad API' is checked in Preferences → Plugins "
             f"and a board is open in the PCB Editor.\n\nDetails: {exc}",
-            "ViaPath IPC Connection Error",
+            "ViaPath",
             wx.OK | wx.ICON_ERROR,
         )
         return 1
@@ -35,7 +35,7 @@ def main() -> int:
     def on_apply(tracks, vias):
         return apply_routes_via_ipc(kboard, tracks, vias, replace_existing=True)
 
-    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply, mode_label="IPC API (KiCad 10/11)")
+    dlg = ViaPathDialog(None, board=board_model, apply_callback=on_apply)
     dlg.ShowModal()
     dlg.Destroy()
     return 0

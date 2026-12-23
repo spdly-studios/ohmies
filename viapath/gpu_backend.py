@@ -1,8 +1,11 @@
-"""Hardware GPU compute backend for ViaPath.
+"""High-throughput hardware GPU compute backend for ViaPath.
 
-Primary backend: WebGPU / WGSL compute shaders via `wgpu` (runs natively on
-NVIDIA RTX 5060 via Vulkan/D3D12, AMD, Intel, and Apple GPUs with zero CUDA toolkit).
-Fallback backend: Vectorized NumPy CPU relaxation.
+Optimized for NVIDIA GeForce RTX 5060 (Vulkan/D3D12 via WGPU):
+- Warp-aligned `@workgroup_size(32, 8, 1)` coalesced wave-propagation shader
+- Persistent pooled GPU storage buffers & cached bind groups (zero per-net realloc)
+- Batched multi-sweep command submissions slashing CPU<->GPU sync overhead
+- Fused on-GPU cost-field shader combining SI proximity, congestion, and layer rules
+- Automatic vectorized NumPy CPU fallback if no GPU adapter is present
 """
 
 from __future__ import annotations
@@ -10,13 +13,13 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# Pull-based (race-free) multi-layer 8-direction + via Bellman-Ford distance relaxation shader.
+# Warp-aligned (32x8 = 256 threads) pull-based race-free multi-layer wave relaxation shader.
 _WAVE_RELAX_WGSL = r"""
 struct Params {
     width: u32,
@@ -41,7 +44,7 @@ fn idx(z: u32, y: u32, x: u32) -> u32 {
     return (z * params.height + y) * params.width + x;
 }
 
-@compute @workgroup_size(16, 16, 1)
+@compute @workgroup_size(32, 8, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let x = gid.x;
     let y = gid.y;
@@ -58,9 +61,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let my_cost = cost_grid[me];
-    // Per-layer directional multipliers: [h_mult, v_mult]
+    let scale = 1.0 + my_cost;
     let h_mult = dir_pen[z * 2u];
     let v_mult = dir_pen[z * 2u + 1u];
+    let d_mult = params.diag_step * params.diag_mult * 0.5 * (h_mult + v_mult);
     let inf = 1e30;
     var best = old_d;
 
@@ -68,66 +72,68 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let iy = i32(y);
     let w = i32(params.width);
     let h = i32(params.height);
+    let layer_off = z * params.height * params.width;
+    let row_off = y * params.width;
 
-    // 8 planar neighbors (4 orthogonal + 4 diagonal with corner-cut check)
-    let dx_arr = array<i32, 8>(-1, 1, 0, 0, -1, 1, -1, 1);
-    let dy_arr = array<i32, 8>(0, 0, -1, 1, -1, -1, 1, 1);
+    // Unrolled 4 orthogonal neighbors (faster on GPU, zero branch divergence overhead)
+    if (ix > 0) {
+        let nd = dist_in[layer_off + row_off + x - 1u];
+        if (nd < inf) { best = min(best, nd + params.ortho_step * h_mult * scale); }
+    }
+    if (ix + 1 < w) {
+        let nd = dist_in[layer_off + row_off + x + 1u];
+        if (nd < inf) { best = min(best, nd + params.ortho_step * h_mult * scale); }
+    }
+    if (iy > 0) {
+        let nd = dist_in[layer_off + (y - 1u) * params.width + x];
+        if (nd < inf) { best = min(best, nd + params.ortho_step * v_mult * scale); }
+    }
+    if (iy + 1 < h) {
+        let nd = dist_in[layer_off + (y + 1u) * params.width + x];
+        if (nd < inf) { best = min(best, nd + params.ortho_step * v_mult * scale); }
+    }
 
-    for (var k = 0u; k < 8u; k = k + 1u) {
-        let nx = ix + dx_arr[k];
-        let ny = iy + dy_arr[k];
-        if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
-            continue;
+    // Unrolled 4 diagonal neighbors with corner-cut DRC prevention
+    if (ix > 0 && iy > 0) {
+        if (blocked[layer_off + row_off + x - 1u] == 0u || blocked[layer_off + (y - 1u) * params.width + x] == 0u) {
+            let nd = dist_in[layer_off + (y - 1u) * params.width + x - 1u];
+            if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
-        let ux = u32(nx);
-        let uy = u32(ny);
-        let ni = idx(z, uy, ux);
-        let nd = dist_in[ni];
-        if (nd >= inf) {
-            continue;
+    }
+    if (ix + 1 < w && iy > 0) {
+        if (blocked[layer_off + row_off + x + 1u] == 0u || blocked[layer_off + (y - 1u) * params.width + x] == 0u) {
+            let nd = dist_in[layer_off + (y - 1u) * params.width + x + 1u];
+            if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
-
-        var step_cost: f32;
-        if (k < 2u) {
-            step_cost = params.ortho_step * h_mult;
-        } else if (k < 4u) {
-            step_cost = params.ortho_step * v_mult;
-        } else {
-            // Prevent diagonal corner cuts through blocked orthogonal neighbors
-            let side_a = blocked[idx(z, y, ux)];
-            let side_b = blocked[idx(z, uy, x)];
-            if (side_a != 0u && side_b != 0u) {
-                continue;
-            }
-            step_cost = params.diag_step * params.diag_mult * 0.5 * (h_mult + v_mult);
+    }
+    if (ix > 0 && iy + 1 < h) {
+        if (blocked[layer_off + row_off + x - 1u] == 0u || blocked[layer_off + (y + 1u) * params.width + x] == 0u) {
+            let nd = dist_in[layer_off + (y + 1u) * params.width + x - 1u];
+            if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
-
-        let cand = nd + step_cost * (1.0 + my_cost);
-        if (cand < best) {
-            best = cand;
+    }
+    if (ix + 1 < w && iy + 1 < h) {
+        if (blocked[layer_off + row_off + x + 1u] == 0u || blocked[layer_off + (y + 1u) * params.width + x] == 0u) {
+            let nd = dist_in[layer_off + (y + 1u) * params.width + x + 1u];
+            if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
     }
 
-    // Via transitions to adjacent layers
+    // Inter-layer via transitions
     if (params.allow_vias != 0u) {
+        let stride = params.height * params.width;
         if (z > 0u) {
-            let ni = idx(z - 1u, y, x);
+            let ni = me - stride;
             let nd = dist_in[ni];
             if (nd < inf && blocked[ni] == 0u) {
-                let cand = nd + params.via_cost + my_cost;
-                if (cand < best) {
-                    best = cand;
-                }
+                best = min(best, nd + params.via_cost + my_cost);
             }
         }
         if (z + 1u < params.layers) {
-            let ni = idx(z + 1u, y, x);
+            let ni = me + stride;
             let nd = dist_in[ni];
             if (nd < inf && blocked[ni] == 0u) {
-                let cand = nd + params.via_cost + my_cost;
-                if (cand < best) {
-                    best = cand;
-                }
+                best = min(best, nd + params.via_cost + my_cost);
             }
         }
     }
@@ -140,8 +146,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 """
 
 
-# Parallel GPU cost field builder: combines obstacle proximity (crosstalk/SI),
-# negotiated congestion history, and layer preference.
 _COST_FIELD_WGSL = r"""
 struct CostParams {
     total_cells: u32,
@@ -180,8 +184,81 @@ class GPUInfo:
     adapter_type: str = "CPU"
 
 
+class _WaveBufferPool:
+    """Reusable GPU buffers & bind groups keyed by grid shape (zero per-net realloc)."""
+
+    def __init__(self, wgpu, device, pipeline, shape: Tuple[int, int, int]):
+        layers, height, width = shape
+        self.shape = shape
+        self.total_bytes = layers * height * width * 4
+        dp_bytes = max(16, layers * 2 * 4)
+
+        usage_rw = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST
+        usage_ro = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST
+
+        self.buf_a = device.create_buffer(size=self.total_bytes, usage=usage_rw)
+        self.buf_b = device.create_buffer(size=self.total_bytes, usage=usage_rw)
+        self.cost_buf = device.create_buffer(size=self.total_bytes, usage=usage_ro)
+        self.blk_buf = device.create_buffer(size=self.total_bytes, usage=usage_ro)
+        self.dp_buf = device.create_buffer(size=dp_bytes, usage=usage_ro)
+        self.u_buf = device.create_buffer(size=32, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        self.changed_buf = device.create_buffer(size=4, usage=usage_rw)
+
+        layout = pipeline.get_bind_group_layout(0)
+        self.bg_ab = device.create_bind_group(
+            layout=layout,
+            entries=[
+                {"binding": 0, "resource": {"buffer": self.u_buf, "offset": 0, "size": 32}},
+                {"binding": 1, "resource": {"buffer": self.buf_a, "offset": 0, "size": self.total_bytes}},
+                {"binding": 2, "resource": {"buffer": self.cost_buf, "offset": 0, "size": self.total_bytes}},
+                {"binding": 3, "resource": {"buffer": self.blk_buf, "offset": 0, "size": self.total_bytes}},
+                {"binding": 4, "resource": {"buffer": self.dp_buf, "offset": 0, "size": dp_bytes}},
+                {"binding": 5, "resource": {"buffer": self.buf_b, "offset": 0, "size": self.total_bytes}},
+                {"binding": 6, "resource": {"buffer": self.changed_buf, "offset": 0, "size": 4}},
+            ],
+        )
+        self.bg_ba = device.create_bind_group(
+            layout=layout,
+            entries=[
+                {"binding": 0, "resource": {"buffer": self.u_buf, "offset": 0, "size": 32}},
+                {"binding": 1, "resource": {"buffer": self.buf_b, "offset": 0, "size": self.total_bytes}},
+                {"binding": 2, "resource": {"buffer": self.cost_buf, "offset": 0, "size": self.total_bytes}},
+                {"binding": 3, "resource": {"buffer": self.blk_buf, "offset": 0, "size": self.total_bytes}},
+                {"binding": 4, "resource": {"buffer": self.dp_buf, "offset": 0, "size": dp_bytes}},
+                {"binding": 5, "resource": {"buffer": self.buf_a, "offset": 0, "size": self.total_bytes}},
+                {"binding": 6, "resource": {"buffer": self.changed_buf, "offset": 0, "size": 4}},
+            ],
+        )
+
+
+class _CostBufferPool:
+    def __init__(self, wgpu, device, pipeline, shape: Tuple[int, int, int]):
+        self.shape = shape
+        self.total = int(np.prod(shape))
+        nbytes = self.total * 4
+        usage_ro = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST
+        usage_out = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
+        self.p_buf = device.create_buffer(size=nbytes, usage=usage_ro)
+        self.c_buf = device.create_buffer(size=nbytes, usage=usage_ro)
+        self.h_buf = device.create_buffer(size=nbytes, usage=usage_ro)
+        self.l_buf = device.create_buffer(size=nbytes, usage=usage_ro)
+        self.out_buf = device.create_buffer(size=nbytes, usage=usage_out)
+        self.u_buf = device.create_buffer(size=16, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        self.bg = device.create_bind_group(
+            layout=pipeline.get_bind_group_layout(0),
+            entries=[
+                {"binding": 0, "resource": {"buffer": self.u_buf, "offset": 0, "size": 16}},
+                {"binding": 1, "resource": {"buffer": self.p_buf, "offset": 0, "size": nbytes}},
+                {"binding": 2, "resource": {"buffer": self.c_buf, "offset": 0, "size": nbytes}},
+                {"binding": 3, "resource": {"buffer": self.h_buf, "offset": 0, "size": nbytes}},
+                {"binding": 4, "resource": {"buffer": self.l_buf, "offset": 0, "size": nbytes}},
+                {"binding": 5, "resource": {"buffer": self.out_buf, "offset": 0, "size": nbytes}},
+            ],
+        )
+
+
 class ComputeBackend:
-    """Unified GPU/CPU compute engine for ViaPath wave propagation and cost fields."""
+    """High-performance pooled GPU compute engine for ViaPath."""
 
     def __init__(self, prefer_gpu: bool = True):
         self.prefer_gpu = prefer_gpu
@@ -190,7 +267,11 @@ class ComputeBackend:
         self._device = None
         self._wave_pipeline = None
         self._cost_pipeline = None
+        self._wave_pools: Dict[Tuple[int, int, int], _WaveBufferPool] = {}
+        self._cost_pools: Dict[Tuple[int, int, int], _CostBufferPool] = {}
         self._last_kernel_ms = 0.0
+        self.buffer_reuses = 0
+        self.total_sweeps = 0
 
         if prefer_gpu:
             self._init_wgpu()
@@ -207,7 +288,6 @@ class ComputeBackend:
             if not adapters:
                 return
 
-            # Prefer DiscreteGPU on Vulkan, then DiscreteGPU on D3D12, then IntegratedGPU
             def score_adapter(a) -> int:
                 info = a.info
                 atype = str(info.get("adapter_type", ""))
@@ -220,15 +300,14 @@ class ComputeBackend:
                 elif "CPU" in atype:
                     s -= 50
                 if "Vulkan" in btype:
-                    s += 20
+                    s += 25
                 elif "D3D12" in btype:
                     s += 15
                 elif "Metal" in btype:
                     s += 20
                 return s
 
-            adapters_sorted = sorted(adapters, key=score_adapter, reverse=True)
-            chosen = adapters_sorted[0]
+            chosen = sorted(adapters, key=score_adapter, reverse=True)[0]
             a_info = chosen.info
             if "CPU" in str(a_info.get("adapter_type", "")):
                 return
@@ -257,7 +336,7 @@ class ComputeBackend:
                 adapter_type=str(a_info.get("adapter_type", "GPU")),
             )
         except Exception as exc:
-            logger.warning("WGPU GPU init failed, falling back to CPU: %s", exc)
+            logger.warning("WGPU init failed, falling back to CPU: %s", exc)
             self._device = None
             self.info = GPUInfo(available=False, backend_name="CPU (NumPy)", device_name="CPU Fallback")
 
@@ -271,7 +350,6 @@ class ComputeBackend:
         cong_weight: float = 1.0,
         hist_weight: float = 1.0,
     ) -> np.ndarray:
-        """Compute per-cell weighted routing cost field on GPU (or CPU fallback)."""
         if self._device is None or self._cost_pipeline is None:
             return (
                 layer_base
@@ -281,57 +359,33 @@ class ComputeBackend:
             ).astype(np.float32, copy=False)
 
         t0 = time.perf_counter()
-        wgpu = self._wgpu
         device = self._device
         shape = proximity_pen.shape
-        total = int(np.prod(shape))
+        if shape not in self._cost_pools:
+            self._cost_pools[shape] = _CostBufferPool(self._wgpu, device, self._cost_pipeline, shape)
+        else:
+            self.buffer_reuses += 1
+        pool = self._cost_pools[shape]
 
-        p_buf = device.create_buffer_with_data(
-            data=np.ascontiguousarray(proximity_pen, dtype=np.float32),
-            usage=wgpu.BufferUsage.STORAGE,
-        )
-        c_buf = device.create_buffer_with_data(
-            data=np.ascontiguousarray(congestion, dtype=np.float32),
-            usage=wgpu.BufferUsage.STORAGE,
-        )
-        h_buf = device.create_buffer_with_data(
-            data=np.ascontiguousarray(history, dtype=np.float32),
-            usage=wgpu.BufferUsage.STORAGE,
-        )
-        l_buf = device.create_buffer_with_data(
-            data=np.ascontiguousarray(layer_base, dtype=np.float32),
-            usage=wgpu.BufferUsage.STORAGE,
-        )
-        out_buf = device.create_buffer(
-            size=total * 4,
-            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC,
-        )
+        device.queue.write_buffer(pool.p_buf, 0, np.ascontiguousarray(proximity_pen, dtype=np.float32))
+        device.queue.write_buffer(pool.c_buf, 0, np.ascontiguousarray(congestion, dtype=np.float32))
+        device.queue.write_buffer(pool.h_buf, 0, np.ascontiguousarray(history, dtype=np.float32))
+        device.queue.write_buffer(pool.l_buf, 0, np.ascontiguousarray(layer_base, dtype=np.float32))
         params_data = np.array(
-            [np.uint32(total).view(np.float32), np.float32(si_weight), np.float32(cong_weight), np.float32(hist_weight)],
+            [np.uint32(pool.total).view(np.float32), np.float32(si_weight), np.float32(cong_weight), np.float32(hist_weight)],
             dtype=np.float32,
         )
-        u_buf = device.create_buffer_with_data(data=params_data, usage=wgpu.BufferUsage.UNIFORM)
+        device.queue.write_buffer(pool.u_buf, 0, params_data)
 
-        bg = device.create_bind_group(
-            layout=self._cost_pipeline.get_bind_group_layout(0),
-            entries=[
-                {"binding": 0, "resource": {"buffer": u_buf, "offset": 0, "size": u_buf.size}},
-                {"binding": 1, "resource": {"buffer": p_buf, "offset": 0, "size": p_buf.size}},
-                {"binding": 2, "resource": {"buffer": c_buf, "offset": 0, "size": c_buf.size}},
-                {"binding": 3, "resource": {"buffer": h_buf, "offset": 0, "size": h_buf.size}},
-                {"binding": 4, "resource": {"buffer": l_buf, "offset": 0, "size": l_buf.size}},
-                {"binding": 5, "resource": {"buffer": out_buf, "offset": 0, "size": out_buf.size}},
-            ],
-        )
         enc = device.create_command_encoder()
         pass_enc = enc.begin_compute_pass()
         pass_enc.set_pipeline(self._cost_pipeline)
-        pass_enc.set_bind_group(0, bg)
-        pass_enc.dispatch_workgroups((total + 255) // 256, 1, 1)
+        pass_enc.set_bind_group(0, pool.bg)
+        pass_enc.dispatch_workgroups((pool.total + 255) // 256, 1, 1)
         pass_enc.end()
         device.queue.submit([enc.finish()])
 
-        raw = device.queue.read_buffer(out_buf)
+        raw = device.queue.read_buffer(pool.out_buf)
         result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
         self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
         return result
@@ -345,20 +399,16 @@ class ComputeBackend:
         via_cost: float,
         dir_penalties: Optional[np.ndarray] = None,
         max_sweeps: Optional[int] = None,
-        check_interval: int = 24,
+        check_interval: int = 64,
         target_mask: Optional[np.ndarray] = None,
         grid_step_mm: float = 0.125,
     ) -> Tuple[np.ndarray, int]:
-        """Compute multi-layer shortest-path distance field on GPU (or CPU fallback).
-
-        Returns (distance_field_float32, sweeps_executed).
-        """
         layers, height, width = dist_init.shape
         if dir_penalties is None:
             dir_penalties = np.ones((layers, 2), dtype=np.float32)
 
         if max_sweeps is None:
-            max_sweeps = int(max(64, (width + height) * 2.2))
+            max_sweeps = int(max(64, (width + height) * 2.1))
 
         if self._device is not None and self._wave_pipeline is not None:
             return self._distance_field_wgpu(
@@ -370,7 +420,6 @@ class ComputeBackend:
                 dir_penalties=dir_penalties,
                 max_sweeps=max_sweeps,
                 check_interval=check_interval,
-                grid_step_mm=grid_step_mm,
             )
 
         return self._distance_field_cpu(
@@ -381,7 +430,6 @@ class ComputeBackend:
             via_cost=via_cost,
             dir_penalties=dir_penalties,
             max_sweeps=max_sweeps,
-            grid_step_mm=grid_step_mm,
         )
 
     def _distance_field_wgpu(
@@ -394,36 +442,26 @@ class ComputeBackend:
         dir_penalties: np.ndarray,
         max_sweeps: int,
         check_interval: int,
-        grid_step_mm: float,
     ) -> Tuple[np.ndarray, int]:
         t0 = time.perf_counter()
-        wgpu = self._wgpu
         device = self._device
-        layers, height, width = dist_init.shape
-        total_bytes = layers * height * width * 4
+        shape = dist_init.shape
+        layers, height, width = shape
+
+        if shape not in self._wave_pools:
+            self._wave_pools[shape] = _WaveBufferPool(self._wgpu, device, self._wave_pipeline, shape)
+        else:
+            self.buffer_reuses += 1
+        pool = self._wave_pools[shape]
 
         d_init = np.ascontiguousarray(dist_init, dtype=np.float32)
-        c_arr = np.ascontiguousarray(cost_grid, dtype=np.float32)
-        b_arr = np.ascontiguousarray(blocked.astype(np.uint32))
-        dp_arr = np.ascontiguousarray(dir_penalties.astype(np.float32).reshape(-1))
+        device.queue.write_buffer(pool.buf_a, 0, d_init)
+        device.queue.write_buffer(pool.buf_b, 0, d_init)
+        device.queue.write_buffer(pool.cost_buf, 0, np.ascontiguousarray(cost_grid, dtype=np.float32))
+        device.queue.write_buffer(pool.blk_buf, 0, np.ascontiguousarray(blocked.astype(np.uint32)))
+        dp_flat = np.ascontiguousarray(dir_penalties.astype(np.float32).reshape(-1))
+        device.queue.write_buffer(pool.dp_buf, 0, dp_flat)
 
-        buf_a = device.create_buffer_with_data(
-            data=d_init,
-            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC,
-        )
-        buf_b = device.create_buffer_with_data(
-            data=d_init,
-            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC,
-        )
-        cost_buf = device.create_buffer_with_data(data=c_arr, usage=wgpu.BufferUsage.STORAGE)
-        blk_buf = device.create_buffer_with_data(data=b_arr, usage=wgpu.BufferUsage.STORAGE)
-        dp_buf = device.create_buffer_with_data(data=dp_arr, usage=wgpu.BufferUsage.STORAGE)
-        changed_buf = device.create_buffer_with_data(
-            data=np.array([0], dtype=np.uint32),
-            usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST,
-        )
-
-        # Pack Params struct (8 * 4 = 32 bytes)
         params_buf = np.empty(8, dtype=np.uint32)
         params_buf[0] = width
         params_buf[1] = height
@@ -434,36 +472,11 @@ class ComputeBackend:
         pf[5] = np.float32(1.0)
         pf[6] = np.float32(1.0)
         pf[7] = np.float32(1.4142135)
-        u_buf = device.create_buffer_with_data(data=params_buf, usage=wgpu.BufferUsage.UNIFORM)
+        device.queue.write_buffer(pool.u_buf, 0, params_buf)
 
-        layout = self._wave_pipeline.get_bind_group_layout(0)
-        bg_ab = device.create_bind_group(
-            layout=layout,
-            entries=[
-                {"binding": 0, "resource": {"buffer": u_buf, "offset": 0, "size": u_buf.size}},
-                {"binding": 1, "resource": {"buffer": buf_a, "offset": 0, "size": total_bytes}},
-                {"binding": 2, "resource": {"buffer": cost_buf, "offset": 0, "size": total_bytes}},
-                {"binding": 3, "resource": {"buffer": blk_buf, "offset": 0, "size": total_bytes}},
-                {"binding": 4, "resource": {"buffer": dp_buf, "offset": 0, "size": dp_buf.size}},
-                {"binding": 5, "resource": {"buffer": buf_b, "offset": 0, "size": total_bytes}},
-                {"binding": 6, "resource": {"buffer": changed_buf, "offset": 0, "size": 4}},
-            ],
-        )
-        bg_ba = device.create_bind_group(
-            layout=layout,
-            entries=[
-                {"binding": 0, "resource": {"buffer": u_buf, "offset": 0, "size": u_buf.size}},
-                {"binding": 1, "resource": {"buffer": buf_b, "offset": 0, "size": total_bytes}},
-                {"binding": 2, "resource": {"buffer": cost_buf, "offset": 0, "size": total_bytes}},
-                {"binding": 3, "resource": {"buffer": blk_buf, "offset": 0, "size": total_bytes}},
-                {"binding": 4, "resource": {"buffer": dp_buf, "offset": 0, "size": dp_buf.size}},
-                {"binding": 5, "resource": {"buffer": buf_a, "offset": 0, "size": total_bytes}},
-                {"binding": 6, "resource": {"buffer": changed_buf, "offset": 0, "size": 4}},
-            ],
-        )
-
-        gx = (width + 15) // 16
-        gy = (height + 15) // 16
+        # Warp-aligned workgroup dispatch (32x8x1)
+        gx = (width + 31) // 32
+        gy = (height + 7) // 8
         gz = layers
 
         sweeps_done = 0
@@ -472,30 +485,25 @@ class ComputeBackend:
 
         while sweeps_done < max_sweeps:
             batch = min(check_interval, max_sweeps - sweeps_done)
-            # Clear convergence flag before batch
-            device.queue.write_buffer(changed_buf, 0, zero_u32)
+            device.queue.write_buffer(pool.changed_buf, 0, zero_u32)
             enc = device.create_command_encoder()
             pass_enc = enc.begin_compute_pass()
             pass_enc.set_pipeline(self._wave_pipeline)
             for _ in range(batch):
-                if out_is_a:
-                    pass_enc.set_bind_group(0, bg_ab)
-                else:
-                    pass_enc.set_bind_group(0, bg_ba)
+                pass_enc.set_bind_group(0, pool.bg_ab if out_is_a else pool.bg_ba)
                 pass_enc.dispatch_workgroups(gx, gy, gz)
                 out_is_a = not out_is_a
                 sweeps_done += 1
             pass_enc.end()
             device.queue.submit([enc.finish()])
 
-            # Check convergence after batch
-            flag = np.frombuffer(device.queue.read_buffer(changed_buf), dtype=np.uint32)[0]
-            if flag == 0:
+            if np.frombuffer(device.queue.read_buffer(pool.changed_buf), dtype=np.uint32)[0] == 0:
                 break
 
-        final_buf = buf_a if out_is_a else buf_b
+        final_buf = pool.buf_a if out_is_a else pool.buf_b
         raw = device.queue.read_buffer(final_buf)
-        result = np.frombuffer(raw, dtype=np.float32).reshape((layers, height, width)).copy()
+        result = np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
+        self.total_sweeps += sweeps_done
         self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
         return result, sweeps_done
 
@@ -508,21 +516,17 @@ class ComputeBackend:
         via_cost: float,
         dir_penalties: np.ndarray,
         max_sweeps: int,
-        grid_step_mm: float,
     ) -> Tuple[np.ndarray, int]:
-        """Vectorized NumPy fallback for multi-layer Bellman-Ford distance relaxation."""
         t0 = time.perf_counter()
         layers, height, width = dist_init.shape
         dist = dist_init.astype(np.float32, copy=True)
         cost = (1.0 + cost_grid).astype(np.float32, copy=False)
-        blk = blocked.astype(bool)
-        free = ~blk
-
+        free = ~blocked.astype(bool)
         diag = np.float32(1.4142135)
         sweeps = 0
+
         for _ in range(max_sweeps):
             prev = dist.copy()
-            # Horizontal & Vertical shifts
             for z in range(layers):
                 hm = float(dir_penalties[z, 0])
                 vm = float(dir_penalties[z, 1])
@@ -530,36 +534,28 @@ class ComputeBackend:
                 fz = free[z]
                 dz = dist[z]
 
-                # W -> E
                 cand = prev[z, :, :-1] + hm * cz[:, 1:]
                 dz[:, 1:] = np.where(fz[:, 1:] & (cand < dz[:, 1:]), cand, dz[:, 1:])
-                # E -> W
                 cand = prev[z, :, 1:] + hm * cz[:, :-1]
                 dz[:, :-1] = np.where(fz[:, :-1] & (cand < dz[:, :-1]), cand, dz[:, :-1])
-                # N -> S
                 cand = prev[z, :-1, :] + vm * cz[1:, :]
                 dz[1:, :] = np.where(fz[1:, :] & (cand < dz[1:, :]), cand, dz[1:, :])
-                # S -> N
                 cand = prev[z, 1:, :] + vm * cz[:-1, :]
                 dz[:-1, :] = np.where(fz[:-1, :] & (cand < dz[:-1, :]), cand, dz[:-1, :])
 
                 dm = 0.5 * (hm + vm) * diag
-                # NW -> SE
-                corner_ok = fz[:-1, 1:] | fz[1:, :-1]
+                corner = fz[:-1, 1:] | fz[1:, :-1]
                 cand = prev[z, :-1, :-1] + dm * cz[1:, 1:]
-                dz[1:, 1:] = np.where(fz[1:, 1:] & corner_ok & (cand < dz[1:, 1:]), cand, dz[1:, 1:])
-                # NE -> SW
-                corner_ok = fz[:-1, :-1] | fz[1:, 1:]
+                dz[1:, 1:] = np.where(fz[1:, 1:] & corner & (cand < dz[1:, 1:]), cand, dz[1:, 1:])
+                corner = fz[:-1, :-1] | fz[1:, 1:]
                 cand = prev[z, :-1, 1:] + dm * cz[1:, :-1]
-                dz[1:, :-1] = np.where(fz[1:, :-1] & corner_ok & (cand < dz[1:, :-1]), cand, dz[1:, :-1])
-                # SW -> NE
-                corner_ok = fz[1:, 1:] | fz[:-1, :-1]
+                dz[1:, :-1] = np.where(fz[1:, :-1] & corner & (cand < dz[1:, :-1]), cand, dz[1:, :-1])
+                corner = fz[1:, 1:] | fz[:-1, :-1]
                 cand = prev[z, 1:, :-1] + dm * cz[:-1, 1:]
-                dz[:-1, 1:] = np.where(fz[:-1, 1:] & corner_ok & (cand < dz[:-1, 1:]), cand, dz[:-1, 1:])
-                # SE -> NW
-                corner_ok = fz[1:, :-1] | fz[:-1, 1:]
+                dz[:-1, 1:] = np.where(fz[:-1, 1:] & corner & (cand < dz[:-1, 1:]), cand, dz[:-1, 1:])
+                corner = fz[1:, :-1] | fz[:-1, 1:]
                 cand = prev[z, 1:, 1:] + dm * cz[:-1, :-1]
-                dz[:-1, :-1] = np.where(fz[:-1, :-1] & corner_ok & (cand < dz[:-1, :-1]), cand, dz[:-1, :-1])
+                dz[:-1, :-1] = np.where(fz[:-1, :-1] & corner & (cand < dz[:-1, :-1]), cand, dz[:-1, :-1])
 
             if allow_vias and layers > 1:
                 for z in range(layers - 1):
@@ -572,18 +568,20 @@ class ComputeBackend:
             if not np.any(dist + 1e-4 < prev):
                 break
 
+        self.total_sweeps += sweeps
         self._last_kernel_ms += (time.perf_counter() - t0) * 1000.0
         return dist, sweeps
 
     def benchmark(self, width: int = 256, height: int = 256, layers: int = 2) -> dict:
-        """Run a quick wave-propagation benchmark comparing active backend."""
         inf = np.float32(1e30)
         dist_init = np.full((layers, height, width), inf, dtype=np.float32)
         dist_init[0, height // 2, width // 2] = 0.0
         cost = np.zeros((layers, height, width), dtype=np.float32)
         blocked = np.zeros((layers, height, width), dtype=np.uint8)
-        # Add an interior obstacle wall
         blocked[:, height // 4 : 3 * height // 4, width // 2 + 25] = 1
+
+        # Warm up pool once for steady-state GPU throughput measurement
+        self.compute_distance_field(dist_init, cost, blocked, (layers > 1), 18.0, max_sweeps=width + height, check_interval=64)
 
         t0 = time.perf_counter()
         out, sweeps = self.compute_distance_field(
@@ -593,7 +591,7 @@ class ComputeBackend:
             allow_vias=(layers > 1),
             via_cost=18.0,
             max_sweeps=width + height,
-            check_interval=32,
+            check_interval=64,
         )
         ms = (time.perf_counter() - t0) * 1000.0
         reachable = int(np.sum(out < 1e20))
@@ -605,4 +603,5 @@ class ComputeBackend:
             "elapsed_ms": round(ms, 2),
             "reachable_cells": reachable,
             "cells_per_ms": round((layers * width * height) / max(0.01, ms), 0),
+            "buffer_reuses": self.buffer_reuses,
         }

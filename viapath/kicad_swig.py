@@ -207,12 +207,9 @@ def register_action_plugin() -> None:
 
     class ViaPathActionPlugin(pcbnew.ActionPlugin):
         def defaults(self):
-            self.name = "ViaPath GPU Router (SWIG)"
+            self.name = "ViaPath"
             self.category = "Routing"
-            self.description = (
-                "GPU-accelerated 1-4 layer PCB autorouter with impedance control, "
-                "IPC-2221 power/signal sizing, and signal integrity analysis."
-            )
+            self.description = "ViaPath"
             self.show_toolbar_button = True
             icon_path = Path(__file__).resolve().parent.parent / "resources" / "viapath_icon.png"
             if icon_path.exists():
@@ -229,7 +226,7 @@ def register_action_plugin() -> None:
                 return apply_routes_via_swig(pboard, tracks, vias, replace_existing=True)
 
             parent = wx.GetTopLevelWindows()[0] if wx.GetTopLevelWindows() else None
-            dlg = ViaPathDialog(parent, board=board_model, apply_callback=on_apply, mode_label="SWIG ActionPlugin")
+            dlg = ViaPathDialog(parent, board=board_model, apply_callback=on_apply)
             dlg.ShowModal()
             dlg.Destroy()
 

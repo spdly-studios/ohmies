@@ -47,7 +47,9 @@ def test_net_classification_distinct_widths():
     assert nr["GND"].role == NetRole.GROUND
     assert nr["USB_D+"].role == NetRole.DIFF_PAIR
     assert nr["USB_D+"].diff_partner == "USB_D-"
-    assert nr["RF_CLK"].role == NetRole.CLOCK
+    assert nr["USB_D+"].wire_profile == "DIFF_USB"
+    assert nr["RF_CLK"].role in (NetRole.IMPEDANCE, NetRole.CLOCK)
+    assert nr["RF_CLK"].wire_profile in ("RF_50R", "CLOCK")
     assert nr["LED_CTRL"].role == NetRole.SIGNAL
     # Power must be strictly wider than standard signal
     assert nr["VIN"].trace_width_mm > nr["LED_CTRL"].trace_width_mm

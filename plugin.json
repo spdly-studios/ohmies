@@ -1,16 +1,16 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "com.viapath.router",
-  "name": "ViaPath GPU Router",
-  "description": "GPU-accelerated 1-4 layer PCB autorouter with impedance control, IPC-2221 power/signal sizing, trace-length/via minimization, and signal integrity analysis.",
+  "name": "ViaPath",
+  "description": "ViaPath",
   "runtime": {
     "type": "python"
   },
   "actions": [
     {
       "identifier": "open_router",
-      "name": "ViaPath GPU Router",
-      "description": "Launch the interactive ViaPath GPU routing and signal integrity dialog",
+      "name": "ViaPath",
+      "description": "ViaPath",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "ipc_entry.py",
