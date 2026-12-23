@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import threading
+import webbrowser
 from collections import Counter
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -242,12 +243,14 @@ class ViaPathDialog(wx.Dialog):
         self.btn_si = PillButton(card_act, label="Analyze SI")
         self.btn_drc = PillButton(card_act, label="Run KiCad DRC")
         self.btn_bench = PillButton(card_act, label="Benchmark GPU")
+        self.btn_labels = PillButton(card_act, label="Label guide")
         card_act.add(self.btn_reclassify, 0, wx.EXPAND | wx.BOTTOM, 5)
         card_act.add(self.btn_pour, 0, wx.EXPAND | wx.BOTTOM, 5)
         card_act.add(self.btn_silk, 0, wx.EXPAND | wx.BOTTOM, 5)
         card_act.add(self.btn_si, 0, wx.EXPAND | wx.BOTTOM, 5)
         card_act.add(self.btn_drc, 0, wx.EXPAND | wx.BOTTOM, 5)
-        card_act.add(self.btn_bench, 0, wx.EXPAND)
+        card_act.add(self.btn_bench, 0, wx.EXPAND | wx.BOTTOM, 5)
+        card_act.add(self.btn_labels, 0, wx.EXPAND)
         rail.Add(card_act, 0, wx.EXPAND)
         rail.AddStretchSpacer()
         body.Add(rail, 0, wx.EXPAND | wx.ALL, 12)
@@ -340,6 +343,7 @@ class ViaPathDialog(wx.Dialog):
         self.btn_si.Bind(wx.EVT_BUTTON, self._on_analyze_si)
         self.btn_drc.Bind(wx.EVT_BUTTON, self._on_run_drc)
         self.btn_bench.Bind(wx.EVT_BUTTON, self._on_benchmark_gpu)
+        self.btn_labels.Bind(wx.EVT_BUTTON, self._on_open_label_guide)
 
     def _on_hover(self, msg: str) -> None:
         self.lbl_hover.SetLabel(msg)
@@ -671,6 +675,13 @@ class ViaPathDialog(wx.Dialog):
         self.txt_rules.AppendText(f"\n\nKICAD 10 DRC: {n_viols} copper/clearance violation(s), {n_unconn} unconnected item(s).")
         self.notebook.SetSelection(2)
         self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
+
+    def _on_open_label_guide(self, evt) -> None:
+        guide = Path(__file__).resolve().parent.parent.parent / "docs" / "net-labels.html"
+        if not guide.exists():
+            from ..generate_label_guide import generate_html
+            generate_html(out_path=guide)
+        webbrowser.open(guide.as_uri())
 
     def _on_copper_pour(self, evt) -> None:
         cpstats = generate_copper_pours(self.board, self.stackup)

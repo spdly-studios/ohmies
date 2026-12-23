@@ -65,6 +65,8 @@ def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> t
             shutil.copy2(src, ipc_dst / fname)
     _copy_tree(PROJECT_ROOT / "viapath", ipc_dst / "viapath")
     _copy_tree(PROJECT_ROOT / "resources", ipc_dst / "resources")
+    if (PROJECT_ROOT / "docs").exists():
+        _copy_tree(PROJECT_ROOT / "docs", ipc_dst / "docs")
 
     # Remove duplicate legacy SWIG plugins unless explicitly requested
     for old_name in ("viapath", "viapath_swig"):

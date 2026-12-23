@@ -257,7 +257,13 @@ class ViaPathRouter:
             copper_grid, self._edge_mask, nid, self.step, min_sep_mm, si_sep_mm
         )
         if np.any(self._keepout_track_mask):
-            blocked |= self._keepout_track_mask
+            # Dilate keepout boundary by track half-width + clearance so copper edge never touches keepout
+            from scipy.ndimage import binary_dilation
+            r_cells = max(1, int(math.ceil((half_w + clearance_mm) / self.step)))
+            struct = np.ones((2 * r_cells + 1, 2 * r_cells + 1), dtype=bool)
+            for z in range(self.nz):
+                if np.any(self._keepout_track_mask[z]):
+                    blocked[z] |= binary_dilation(self._keepout_track_mask[z], structure=struct)
         return blocked, proximity
 
     def _build_mst_connections(self, pads: List[Pad]) -> List[Tuple[Pad, Pad]]:

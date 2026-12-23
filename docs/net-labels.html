@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ViaPath Net Labels</title>
+  <style>
+    :root {
+      --bg: #0d1016;
+      --panel: #151a24;
+      --elev: #1d2432;
+      --border: #2e384c;
+      --text: #f1f5f9;
+      --sub: #94a3b8;
+      --muted: #64748b;
+      --accent: #38e0a0;
+      --cyan: #4cc9f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 18px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 12px 24px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.01em;
+    }
+    header p {
+      margin: 0;
+      color: var(--sub);
+      font-size: 13px;
+    }
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    #search {
+      flex: 1 1 240px;
+      max-width: 340px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      font-size: 13px;
+    }
+    #search:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: var(--elev);
+      color: var(--sub);
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--accent);
+      color: #091214;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      background: var(--elev);
+      color: var(--sub);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #222a3a;
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.hidden { display: none; }
+    .swatch {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      margin-right: 7px;
+      vertical-align: middle;
+    }
+    .chips { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .lbl-chip {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      padding: 2px 6px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: #10141c;
+      color: var(--cyan);
+      cursor: pointer;
+    }
+    .lbl-chip:hover { border-color: var(--accent); color: var(--text); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; white-space: nowrap; }
+    .num { text-align: right; }
+    .cat { color: var(--sub); white-space: nowrap; }
+    .muted { color: var(--muted); white-space: normal; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .grid-notes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+    .card h2 { margin: 0 0 8px; font-size: 14px; }
+    .card p, .card li { margin: 0 0 6px; font-size: 13px; color: var(--sub); }
+    .card ul { margin: 0; padding-left: 18px; }
+    pre {
+      margin: 8px 0 0;
+      padding: 10px 12px;
+      background: #0b0e14;
+      border: 1px solid #222a3a;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 12px;
+      color: #d6e2f0;
+    }
+    #toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: var(--accent);
+      color: #091214;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ViaPath Net Labels</h1>
+    <p>14 label classes from <code>viapath/label_spec.json</code>. Defaults: 0.50 mm power, 0.30 mm signal, 0.20 mm clearance.</p>
+  </header>
+  <main>
+    <div class="controls">
+      <input id="search" type="search" placeholder="Filter by label, use, or alias..." autocomplete="off">
+      <div class="filters" role="group" aria-label="Category filter">
+      <button class="filter-btn active" data-filter="All" type="button">All</button>
+      <button class="filter-btn" data-filter="Ground" type="button">Ground</button>
+      <button class="filter-btn" data-filter="Power" type="button">Power</button>
+      <button class="filter-btn" data-filter="Differential" type="button">Differential</button>
+      <button class="filter-btn" data-filter="RF &amp; Clock" type="button">RF &amp; Clock</button>
+      <button class="filter-btn" data-filter="Analog" type="button">Analog</button>
+      <button class="filter-btn" data-filter="Buses" type="button">Buses</button>
+      <button class="filter-btn" data-filter="Signal" type="button">Signal</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table id="label-table">
+        <thead>
+          <tr>
+            <th>Label &amp; examples (click to copy)</th>
+            <th>Category</th>
+            <th>Width</th>
+            <th>Impedance</th>
+            <th>Isolation</th>
+            <th>Max vias</th>
+            <th>Use where</th>
+            <th>Also matches</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-cat="Ground"><td><span class="swatch" style="background:rgb(56,224,160)"></span><strong>GND</strong><div class="chips"><button class="lbl-chip" data-copy="GND" type="button" title="Copy">GND</button> <button class="lbl-chip" data-copy="GND_MAIN" type="button" title="Copy">GND_MAIN</button></div></td><td class="cat">Ground</td><td class="mono">0.50 mm+ (IPC-2221)</td><td class="mono">—</td><td class="mono">2W</td><td class="mono num">3</td><td>Primary digital and power return net. Auto-poured on F.Cu/B.Cu (1L–2L) and In1.Cu (3L–4L).<div class="hint">Keep ground pins tied short to copper pour and decoupling caps.</div></td><td class="mono muted">VSS, 0V, EARTH</td></tr><tr data-cat="Ground"><td><span class="swatch" style="background:rgb(56,224,160)"></span><strong>AGND / DGND / PGND</strong><div class="chips"><button class="lbl-chip" data-copy="AGND" type="button" title="Copy">AGND</button> <button class="lbl-chip" data-copy="DGND" type="button" title="Copy">DGND</button> <button class="lbl-chip" data-copy="PGND" type="button" title="Copy">PGND</button></div></td><td class="cat">Ground</td><td class="mono">0.50 mm+ (IPC-2221)</td><td class="mono">—</td><td class="mono">2W</td><td class="mono num">3</td><td>Separated analog, digital, or high-current switching return domains joined at one star point.<div class="hint">Keep analog parts grouped over AGND; keep switching parts over PGND.</div></td><td class="mono muted">AVSS, DVSS</td></tr><tr data-cat="Power"><td><span class="swatch" style="background:rgb(255,128,64)"></span><strong>PWR_VIN_ / PWR_12V / PWR_24V</strong><div class="chips"><button class="lbl-chip" data-copy="PWR_VIN" type="button" title="Copy">PWR_VIN</button> <button class="lbl-chip" data-copy="PWR_12V" type="button" title="Copy">PWR_12V</button> <button class="lbl-chip" data-copy="PWR_24V" type="button" title="Copy">PWR_24V</button> <button class="lbl-chip" data-copy="VBAT" type="button" title="Copy">VBAT</button></div></td><td class="cat">Power</td><td class="mono">0.50 mm+ (auto-widens &gt;1.1 A)</td><td class="mono">—</td><td class="mono">2.2W + IPC-2221B V-spacing</td><td class="mono num">2</td><td>Battery, DC jack, USB VBUS, motor, or ≥12 V input power rails.<div class="hint">Enter at left board edge next to voltage regulator and bulk cap.</div></td><td class="mono muted">VIN, VBUS, 12V, 24V, +12V</td></tr><tr data-cat="Power"><td><span class="swatch" style="background:rgb(255,159,67)"></span><strong>PWR_5V / PWR_3V3 / PWR_1V8</strong><div class="chips"><button class="lbl-chip" data-copy="PWR_5V" type="button" title="Copy">PWR_5V</button> <button class="lbl-chip" data-copy="PWR_3V3" type="button" title="Copy">PWR_3V3</button> <button class="lbl-chip" data-copy="PWR_1V8" type="button" title="Copy">PWR_1V8</button></div></td><td class="cat">Power</td><td class="mono">0.50 mm (auto-widens if high A)</td><td class="mono">—</td><td class="mono">2W</td><td class="mono num">2</td><td>Regulated MCU, sensor, and logic supply rails.<div class="hint">Decoupling cap placed directly beside each IC power pin.</div></td><td class="mono muted">+3V3, 3V3, +5V, 5V, VCC, VDD, Net-(J1-Vcc)</td></tr><tr data-cat="Power"><td><span class="swatch" style="background:rgb(255,107,107)"></span><strong>SW_ / PWM_</strong><div class="chips"><button class="lbl-chip" data-copy="SW_LX" type="button" title="Copy">SW_LX</button> <button class="lbl-chip" data-copy="PWM_FAN" type="button" title="Copy">PWM_FAN</button> <button class="lbl-chip" data-copy="DRV_GATE" type="button" title="Copy">DRV_GATE</button></div></td><td class="cat">Power</td><td class="mono">0.50 mm+ (IPC-2221)</td><td class="mono">—</td><td class="mono">5W</td><td class="mono num">0</td><td>SMPS switch nodes, inductor feeds, MOSFET gates, PWM, and relay/coil drivers.<div class="hint">Compact loop directly beside regulator IC and inductor; away from analog/RF.</div></td><td class="mono muted">LX, PH, BST, GATE</td></tr><tr data-cat="Differential"><td><span class="swatch" style="background:rgb(255,196,61)"></span><strong>USB_D+ / USB_D-</strong><div class="chips"><button class="lbl-chip" data-copy="USB_D+" type="button" title="Copy">USB_D+</button> <button class="lbl-chip" data-copy="USB_D-" type="button" title="Copy">USB_D-</button> <button class="lbl-chip" data-copy="USB1_D+" type="button" title="Copy">USB1_D+</button> <button class="lbl-chip" data-copy="USB1_D-" type="button" title="Copy">USB1_D-</button></div></td><td class="cat">Differential</td><td class="mono">Zdiff solver</td><td class="mono">90 Ω diff</td><td class="mono">4W</td><td class="mono num">0</td><td>USB 2.0 / USB-C D+/D- differential data pairs.<div class="hint">Skew ≤ 0.15 mm; keep on one layer with ESD diodes at connector.</div></td><td class="mono muted">D+, D-, USB_DP, USB_DM</td></tr><tr data-cat="Differential"><td><span class="swatch" style="background:rgb(255,179,71)"></span><strong>*_P / *_N (HS)</strong><div class="chips"><button class="lbl-chip" data-copy="ETH_TX_P" type="button" title="Copy">ETH_TX_P</button> <button class="lbl-chip" data-copy="ETH_TX_N" type="button" title="Copy">ETH_TX_N</button> <button class="lbl-chip" data-copy="LVDS_CLK_P" type="button" title="Copy">LVDS_CLK_P</button> <button class="lbl-chip" data-copy="LVDS_CLK_N" type="button" title="Copy">LVDS_CLK_N</button></div></td><td class="cat">Differential</td><td class="mono">Zdiff solver</td><td class="mono">100 Ω diff</td><td class="mono">4.5W</td><td class="mono num">0</td><td>Ethernet, LVDS, HDMI, MIPI, or PCIe high-speed differential pairs.<div class="hint">Skew ≤ 0.12 mm; maintain continuous reference plane underneath.</div></td><td class="mono muted">TX+, TX-, RX+, RX-</td></tr><tr data-cat="Differential"><td><span class="swatch" style="background:rgb(245,158,11)"></span><strong>CAN_P / CAN_N · RS485_P / RS485_N</strong><div class="chips"><button class="lbl-chip" data-copy="CAN_P" type="button" title="Copy">CAN_P</button> <button class="lbl-chip" data-copy="CAN_N" type="button" title="Copy">CAN_N</button> <button class="lbl-chip" data-copy="RS485_P" type="button" title="Copy">RS485_P</button> <button class="lbl-chip" data-copy="RS485_N" type="button" title="Copy">RS485_N</button></div></td><td class="cat">Differential</td><td class="mono">Zdiff solver</td><td class="mono">120 Ω diff</td><td class="mono">3W</td><td class="mono num">1</td><td>CAN bus and RS-485 field/industrial differential lines.<div class="hint">Route directly from transceiver to edge connector with termination resistor.</div></td><td class="mono muted">CAN_H, CAN_L, RS485_A, RS485_B</td></tr><tr data-cat="RF &amp; Clock"><td><span class="swatch" style="background:rgb(56,226,245)"></span><strong>RF_ / ANT_</strong><div class="chips"><button class="lbl-chip" data-copy="RF_50R" type="button" title="Copy">RF_50R</button> <button class="lbl-chip" data-copy="RF_TX" type="button" title="Copy">RF_TX</button> <button class="lbl-chip" data-copy="ANT_FEED" type="button" title="Copy">ANT_FEED</button></div></td><td class="cat">RF &amp; Clock</td><td class="mono">Z0 solver (CPWG / microstrip)</td><td class="mono">50 Ω SE</td><td class="mono">5W</td><td class="mono num">0</td><td>Antenna feeds, Wi-Fi/BLE/LoRa RF lines, SMA/U.FL traces.<div class="hint">Shortest 45° path; keep antenna keepout clear of copper, tracks, and vias.</div></td><td class="mono muted">50R, 50OHM, RF_ANT</td></tr><tr data-cat="RF &amp; Clock"><td><span class="swatch" style="background:rgb(76,201,240)"></span><strong>CLK_ / XTAL_</strong><div class="chips"><button class="lbl-chip" data-copy="CLK_MAIN" type="button" title="Copy">CLK_MAIN</button> <button class="lbl-chip" data-copy="XTAL_IN" type="button" title="Copy">XTAL_IN</button> <button class="lbl-chip" data-copy="XTAL_OUT" type="button" title="Copy">XTAL_OUT</button> <button class="lbl-chip" data-copy="MCLK" type="button" title="Copy">MCLK</button></div></td><td class="cat">RF &amp; Clock</td><td class="mono">Z0 solver</td><td class="mono">50 Ω SE</td><td class="mono">5W</td><td class="mono num">0</td><td>Crystals, oscillators, PLL/audio master clocks, and high-speed clock lines.<div class="hint">Crystal and load caps placed directly beside IC clock pins.</div></td><td class="mono muted">OSC, HSE, LSE, XIN, XOUT</td></tr><tr data-cat="Analog"><td><span class="swatch" style="background:rgb(192,132,252)"></span><strong>ANA_ / ADC_ / SENSE_</strong><div class="chips"><button class="lbl-chip" data-copy="ANA_OUT" type="button" title="Copy">ANA_OUT</button> <button class="lbl-chip" data-copy="ADC_TEMP" type="button" title="Copy">ADC_TEMP</button> <button class="lbl-chip" data-copy="VREF_2V5" type="button" title="Copy">VREF_2V5</button> <button class="lbl-chip" data-copy="SENSE_I" type="button" title="Copy">SENSE_I</button></div></td><td class="cat">Analog</td><td class="mono">0.30 mm</td><td class="mono">—</td><td class="mono">3.5W</td><td class="mono num">1</td><td>Low-noise sensor outputs, ADC/DAC signals, op-amp nodes, and current/voltage sense lines.<div class="hint">Keep away from clocks, PWM, and switching nodes.</div></td><td class="mono muted">LMOut, VibOut, Cout, DHTOut, DQOut, AIN</td></tr><tr data-cat="Buses"><td><span class="swatch" style="background:rgb(129,140,248)"></span><strong>I2C_SDA / I2C_SCL</strong><div class="chips"><button class="lbl-chip" data-copy="I2C_SDA" type="button" title="Copy">I2C_SDA</button> <button class="lbl-chip" data-copy="I2C_SCL" type="button" title="Copy">I2C_SCL</button></div></td><td class="cat">Buses</td><td class="mono">0.30 mm</td><td class="mono">—</td><td class="mono">3W</td><td class="mono num">2</td><td>Open-drain I2C sensor and peripheral buses.<div class="hint">Pull-up resistors placed near master or mid-bus.</div></td><td class="mono muted">SDA, SCL, I2C1_SDA, I2C1_SCL</td></tr><tr data-cat="Buses"><td><span class="swatch" style="background:rgb(96,165,250)"></span><strong>SPI_ / BUS_ / DATA_</strong><div class="chips"><button class="lbl-chip" data-copy="SPI_MOSI" type="button" title="Copy">SPI_MOSI</button> <button class="lbl-chip" data-copy="SPI_MISO" type="button" title="Copy">SPI_MISO</button> <button class="lbl-chip" data-copy="SPI_D0" type="button" title="Copy">SPI_D0</button> <button class="lbl-chip" data-copy="BUS_D1" type="button" title="Copy">BUS_D1</button></div></td><td class="cat">Buses</td><td class="mono">0.30 mm</td><td class="mono">—</td><td class="mono">3W</td><td class="mono num">2</td><td>Synchronous digital buses (SPI, QSPI, SDIO, parallel data).<div class="hint">Length-matched ≤ 0.5 mm within group.</div></td><td class="mono muted">MOSI, MISO, D0, D1, D2, D3</td></tr><tr data-cat="Signal"><td><span class="swatch" style="background:rgb(244,114,148)"></span><strong>SIG_ / UART_ / GPIO_ / LED_</strong><div class="chips"><button class="lbl-chip" data-copy="UART_TX" type="button" title="Copy">UART_TX</button> <button class="lbl-chip" data-copy="UART_RX" type="button" title="Copy">UART_RX</button> <button class="lbl-chip" data-copy="SPI_CS_A" type="button" title="Copy">SPI_CS_A</button> <button class="lbl-chip" data-copy="LED_STATUS" type="button" title="Copy">LED_STATUS</button> <button class="lbl-chip" data-copy="BTN_RST" type="button" title="Copy">BTN_RST</button></div></td><td class="cat">Signal</td><td class="mono">0.30 mm</td><td class="mono">—</td><td class="mono">2.2W</td><td class="mono num">3</td><td>General low/medium-speed digital IO, UART, chip selects, resets, buttons, and LEDs.<div class="hint">Series/current-limiting resistors placed inline near driver or LED.</div></td><td class="mono muted">TX, RX, CS, RST, IRQ, LED0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid-notes">
+      <section class="card">
+        <h2>Adopting with existing schematics</h2>
+        <ul>
+          <li>Keep existing labels such as <code>+3V3</code>, <code>VCC</code>, <code>GND</code>, <code>SCL</code>, <code>SDA</code>, and <code>Net-(J1-Vcc)</code> — ViaPath already matches every entry in the <em>Also matches</em> column.</li>
+          <li>Add prefixes only where routing needs tighter control: <code>RF_</code> for 50 Ω, <code>USB_D+</code>/<code>USB_D-</code> for 90 Ω, <code>ANA_</code> for sensitive analog, and <code>SW_</code> for switching nodes.</li>
+          <li>Rename gradually per sheet when revising a design; mixed old and new names work together.</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h2>Expanding the spec</h2>
+        <p>Add an object to <code>labels</code> in <code>viapath/label_spec.json</code> and regenerate this page with <code>python -m viapath.generate_label_guide</code>:</p>
+        <pre>{
+  "id": "motor_drv",
+  "category": "Power",
+  "prefix": "MOT_",
+  "examples": ["MOT_A", "MOT_B"],
+  "profile": "PWR_HIGH",
+  "width_rule": "0.50 mm+ (IPC-2221)",
+  "impedance": "—",
+  "isolation": "4W",
+  "max_vias": 1,
+  "use_where": "Stepper or brushed motor phase outputs.",
+  "placement_hint": "Keep near driver IC and terminal block.",
+  "legacy_aliases": ["VMOT"]
+}</pre>
+      </section>
+    </div>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script>
+    const search = document.getElementById("search");
+    const rows = Array.from(document.querySelectorAll("#label-table tbody tr"));
+    const btns = Array.from(document.querySelectorAll(".filter-btn"));
+    const toast = document.getElementById("toast");
+    let activeCat = "All";
+
+    function applyFilter() {
+      const q = search.value.trim().toLowerCase();
+      for (const tr of rows) {
+        const catOk = activeCat === "All" || tr.dataset.cat === activeCat;
+        const txtOk = !q || tr.textContent.toLowerCase().includes(q);
+        tr.classList.toggle("hidden", !(catOk && txtOk));
+      }
+    }
+
+    btns.forEach(b => b.addEventListener("click", () => {
+      activeCat = b.dataset.filter;
+      btns.forEach(x => x.classList.toggle("active", x === b));
+      applyFilter();
+    }));
+    search.addEventListener("input", applyFilter);
+
+    let timer;
+    document.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".lbl-chip");
+      if (!btn) return;
+      const val = btn.dataset.copy;
+      try {
+        await navigator.clipboard.writeText(val);
+        toast.textContent = "Copied " + val;
+        toast.classList.add("show");
+        clearTimeout(timer);
+        timer = setTimeout(() => toast.classList.remove("show"), 1200);
+      } catch (_) {}
+    });
+  </script>
+</body>
+</html>
