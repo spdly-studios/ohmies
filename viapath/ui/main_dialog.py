@@ -389,12 +389,17 @@ class ViaPathDialog(wx.Dialog):
         self.canvas.set_board(self.board)
         self._refresh_standards_tab()
         self.notebook.SetSelection(1)
+        conflict_txt = (
+            f" · {pstats.overlaps_remaining} overlap, {pstats.drill_conflicts_remaining} drill"
+            if (pstats.overlaps_remaining or pstats.drill_conflicts_remaining)
+            else " · 0 overlaps · 0 drill conflicts"
+        )
         self.lbl_status.SetLabel(
             f"{pstats.components_placed} parts · "
             f"{pstats.decoupling_caps_paired} decap paired · "
             f"{pstats.crystals_anchored} crystal anchored · "
             f"HPWL {pstats.hpwl_before_mm:.1f} → {pstats.hpwl_after_mm:.1f} mm "
-            f"({pstats.improvement_pct:+.1f}%) · {pstats.runtime_ms:.1f} ms"
+            f"({pstats.improvement_pct:+.1f}%){conflict_txt} · {pstats.runtime_ms:.1f} ms"
         )
 
     def _build_si_tab(self) -> wx.Panel:

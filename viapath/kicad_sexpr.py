@@ -194,6 +194,40 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                 angle_deg=prot,
             ))
 
+        # Parse real courtyard graphics (F.CrtYd / B.CrtYd) in world coordinates
+        crtyd_pts: List[Tuple[float, float]] = []
+        for gname in ("fp_rect", "fp_line", "fp_circle", "fp_arc", "fp_poly"):
+            for gn in _find_all(fp, gname):
+                ln = _find_one(gn, "layer")
+                if not ln or len(ln) < 2 or str(ln[1]) not in ("F.CrtYd", "B.CrtYd"):
+                    continue
+                if gname == "fp_poly":
+                    pts_n = _find_one(gn, "pts")
+                    if pts_n:
+                        for xy in _find_all(pts_n, "xy"):
+                            if len(xy) >= 3:
+                                lx, ly = _to_float(xy[1]), _to_float(xy[2])
+                                crtyd_pts.append((fx + lx * ca - ly * sa, fy + lx * sa + ly * ca))
+                else:
+                    for tag in ("start", "end", "center", "mid"):
+                        tn = _find_one(gn, tag)
+                        if tn and len(tn) >= 3:
+                            lx, ly = _to_float(tn[1]), _to_float(tn[2])
+                            crtyd_pts.append((fx + lx * ca - ly * sa, fy + lx * sa + ly * ca))
+
+        c_min_x = c_min_y = c_max_x = c_max_y = None
+        has_crtyd = False
+        cw, ch = 4.0, 4.0
+        if len(crtyd_pts) >= 2:
+            xs = [pt[0] for pt in crtyd_pts]
+            ys = [pt[1] for pt in crtyd_pts]
+            bx0, by0, bx1, by1 = min(xs), min(ys), max(xs), max(ys)
+            if bx1 > bx0 and by1 > by0:
+                c_min_x, c_min_y = round(bx0 - fx, 4), round(by0 - fy, 4)
+                c_max_x, c_max_y = round(bx1 - fx, 4), round(by1 - fy, 4)
+                cw, ch = round(bx1 - bx0, 3), round(by1 - by0, 3)
+                has_crtyd = True
+
         footprints.append(Footprint(
             ref=ref,
             value=val,
@@ -201,6 +235,13 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
             y_mm=round(fy, 4),
             angle_deg=frot,
             layer=fp_layer,
+            width_mm=cw,
+            height_mm=ch,
+            crtyd_min_x_mm=c_min_x,
+            crtyd_min_y_mm=c_min_y,
+            crtyd_max_x_mm=c_max_x,
+            crtyd_max_y_mm=c_max_y,
+            has_real_courtyard=has_crtyd,
             pad_indices=fp_pad_indices,
         ))
 

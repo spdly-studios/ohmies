@@ -227,7 +227,7 @@ class Zone:
 
 @dataclass
 class Footprint:
-    """Component footprint position, rotation, and semantic placement role."""
+    """Component footprint position, rotation, exact courtyard bbox, and semantic role."""
     ref: str
     value: str = ""
     x_mm: float = 0.0
@@ -236,10 +236,39 @@ class Footprint:
     layer: str = "F.Cu"
     width_mm: float = 4.0
     height_mm: float = 4.0
+    # Asymmetric courtyard bounds relative to footprint origin (x_mm, y_mm) in world orientation.
+    # None means "derive from pad bounds + courtyard margin".
+    crtyd_min_x_mm: Optional[float] = None
+    crtyd_min_y_mm: Optional[float] = None
+    crtyd_max_x_mm: Optional[float] = None
+    crtyd_max_y_mm: Optional[float] = None
+    has_real_courtyard: bool = False
     pad_indices: List[int] = field(default_factory=list)
-    role: str = "component"  # "anchor_ic", "power_reg", "sensor_ic", "connector", "decoupling_cap", "bulk_cap", "crystal", "inductor", "led", "resistor", "mounting_hole", "component"
+    role: str = "component"
     locked: bool = False
     placement_reason: str = ""
+
+    def world_bbox(self, pad_margin_mm: float = 0.0) -> Tuple[float, float, float, float]:
+        """Return exact (x0, y0, x1, y1) world courtyard bounding box."""
+        if (
+            self.crtyd_min_x_mm is not None
+            and self.crtyd_min_y_mm is not None
+            and self.crtyd_max_x_mm is not None
+            and self.crtyd_max_y_mm is not None
+        ):
+            return (
+                self.x_mm + self.crtyd_min_x_mm - pad_margin_mm,
+                self.y_mm + self.crtyd_min_y_mm - pad_margin_mm,
+                self.x_mm + self.crtyd_max_x_mm + pad_margin_mm,
+                self.y_mm + self.crtyd_max_y_mm + pad_margin_mm,
+            )
+        hx = self.width_mm * 0.5 + pad_margin_mm
+        hy = self.height_mm * 0.5 + pad_margin_mm
+        return (self.x_mm - hx, self.y_mm - hy, self.x_mm + hx, self.y_mm + hy)
+
+    def bbox_center(self) -> Tuple[float, float]:
+        x0, y0, x1, y1 = self.world_bbox()
+        return (0.5 * (x0 + x1), 0.5 * (y0 + y1))
 
 
 @dataclass
@@ -252,6 +281,8 @@ class PlacementStats:
     hpwl_before_mm: float = 0.0
     hpwl_after_mm: float = 0.0
     overlaps_resolved: int = 0
+    overlaps_remaining: int = 0
+    drill_conflicts_remaining: int = 0
     runtime_ms: float = 0.0
     reasons: Dict[str, str] = field(default_factory=dict)
 

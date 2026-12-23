@@ -42,7 +42,29 @@ def read_board_via_swig(pboard) -> BoardModel:
         ref = str(fp.GetReference())
         val = str(fp.GetValue())
         fpos = fp.GetPosition()
+        fx = float(to_mm(fpos.x))
+        fy = float(to_mm(fpos.y))
         fp_indices: List[int] = []
+        # Prefer exact KiCad courtyard bbox (F.CrtYd / B.CrtYd), fallback to body bbox without text
+        c_min_x = c_min_y = c_max_x = c_max_y = None
+        has_crtyd = False
+        try:
+            b = None
+            for cname in ("F.CrtYd", "B.CrtYd"):
+                lid = pboard.GetLayerID(cname)
+                cb = fp.GetLayerBoundingBox(lid)
+                if cb.GetWidth() > 0 and cb.GetHeight() > 0:
+                    b = cb if b is None else (b.Merge(cb) or b)
+            if b is None:
+                b = fp.GetBoundingBox(False, False)
+            if b is not None and b.GetWidth() > 0 and b.GetHeight() > 0:
+                bx0, by0 = float(to_mm(b.GetX())), float(to_mm(b.GetY()))
+                bx1, by1 = bx0 + float(to_mm(b.GetWidth())), by0 + float(to_mm(b.GetHeight()))
+                c_min_x, c_min_y = round(bx0 - fx, 4), round(by0 - fy, 4)
+                c_max_x, c_max_y = round(bx1 - fx, 4), round(by1 - fy, 4)
+                has_crtyd = True
+        except Exception:
+            pass
         for kp in fp.Pads():
             pos = kp.GetPosition()
             sz = kp.GetSize()
@@ -87,9 +109,16 @@ def read_board_via_swig(pboard) -> BoardModel:
         footprints.append(Footprint(
             ref=ref,
             value=val,
-            x_mm=round(float(to_mm(fpos.x)), 4),
-            y_mm=round(float(to_mm(fpos.y)), 4),
+            x_mm=round(fx, 4),
+            y_mm=round(fy, 4),
             angle_deg=float(fp.GetOrientationDegrees()),
+            width_mm=round((c_max_x - c_min_x), 3) if has_crtyd else 4.0,
+            height_mm=round((c_max_y - c_min_y), 3) if has_crtyd else 4.0,
+            crtyd_min_x_mm=c_min_x,
+            crtyd_min_y_mm=c_min_y,
+            crtyd_max_x_mm=c_max_x,
+            crtyd_max_y_mm=c_max_y,
+            has_real_courtyard=has_crtyd,
             pad_indices=fp_indices,
         ))
 

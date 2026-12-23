@@ -289,6 +289,18 @@ class BoardPreviewCanvas(wx.Panel):
                 gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(col).Width(pw).Cap(wx.CAP_ROUND)))
                 gc.StrokeLine(ax, ay, bx, by)
 
+        # Subtle real courtyard outlines (F.CrtYd / B.CrtYd)
+        if self.board.footprints:
+            gc.SetBrush(wx.TRANSPARENT_BRUSH)
+            gc.SetPen(wx.Pen(wx.Colour(92, 108, 134, 95), 1))
+            for fp in self.board.footprints:
+                if fp.crtyd_min_x_mm is None or fp.role == "mounting_hole":
+                    continue
+                bx0, by0, bx1, by1 = fp.world_bbox()
+                px0, py0 = self._to_screen(bx0, by0)
+                px1, py1 = self._to_screen(bx1, by1)
+                gc.DrawRectangle(px0, py0, max(1.0, px1 - px0), max(1.0, py1 - py0))
+
         # Pads
         ref_centers: Dict[str, Tuple[float, float, int]] = {}
         if self.show_pads:

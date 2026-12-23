@@ -70,6 +70,46 @@ def read_board_via_ipc(kboard) -> BoardModel:
             fy = _safe_to_mm(fp.position.y)
             frot = float(fp.orientation.degrees) if hasattr(fp, "orientation") and hasattr(fp.orientation, "degrees") else 0.0
             fmodel = Footprint(ref=ref, value=val, x_mm=round(fx, 4), y_mm=round(fy, 4), angle_deg=frot)
+            # Read exact real KiCad footprint courtyard / graphics bounding box (not just Pin 1!)
+            try:
+                crtyd_pts: List[Tuple[float, float]] = []
+                f_crtyd = kboard.get_layer_by_name("F.CrtYd")
+                b_crtyd = kboard.get_layer_by_name("B.CrtYd")
+                fp_def = getattr(fp, "definition", None)
+                if fp_def is not None and hasattr(fp_def, "items"):
+                    pass
+                bbox = kboard.get_item_bounding_box(fp, include_text=False)
+                if bbox is not None:
+                    bx0 = _safe_to_mm(bbox.pos.x)
+                    by0 = _safe_to_mm(bbox.pos.y)
+                    bx1 = bx0 + _safe_to_mm(bbox.size.x)
+                    by1 = by0 + _safe_to_mm(bbox.size.y)
+                    if bx1 > bx0 and by1 > by0:
+                        fmodel.crtyd_min_x_mm = round(bx0 - fx, 4)
+                        fmodel.crtyd_min_y_mm = round(by0 - fy, 4)
+                        fmodel.crtyd_max_x_mm = round(bx1 - fx, 4)
+                        fmodel.crtyd_max_y_mm = round(by1 - fy, 4)
+                        fmodel.width_mm = round(bx1 - bx0, 3)
+                        fmodel.height_mm = round(by1 - by0, 3)
+                        fmodel.has_real_courtyard = True
+            except Exception:
+                try:
+                    bbox = kboard.get_item_bounding_box(fp)
+                    if bbox is not None:
+                        bx0 = _safe_to_mm(bbox.pos.x)
+                        by0 = _safe_to_mm(bbox.pos.y)
+                        bx1 = bx0 + _safe_to_mm(bbox.size.x)
+                        by1 = by0 + _safe_to_mm(bbox.size.y)
+                        if bx1 > bx0 and by1 > by0:
+                            fmodel.crtyd_min_x_mm = round(bx0 - fx, 4)
+                            fmodel.crtyd_min_y_mm = round(by0 - fy, 4)
+                            fmodel.crtyd_max_x_mm = round(bx1 - fx, 4)
+                            fmodel.crtyd_max_y_mm = round(by1 - fy, 4)
+                            fmodel.width_mm = round(bx1 - bx0, 3)
+                            fmodel.height_mm = round(by1 - by0, 3)
+                            fmodel.has_real_courtyard = True
+                except Exception:
+                    pass
             footprints.append(fmodel)
             if ref:
                 fp_by_ref[ref] = fmodel

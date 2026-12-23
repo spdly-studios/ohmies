@@ -102,3 +102,51 @@ def test_auto_placer_understands_circuit_roles():
     for i in range(len(fps)):
         for j in range(i + 1, len(fps)):
             assert not _overlaps(fps[i], fps[j], margin_mm=0.2), f"Overlap between {fps[i].ref} and {fps[j].ref}"
+
+
+def test_auto_placer_pin1_origin_courtyard_and_no_merged_drills():
+    """Regression test: Pin-1-origin thru-hole headers & large modules must NEVER
+    overlap courtyards or merge drill holes.
+    """
+    from viapath.placer import _drill_or_pad_conflict
+
+    # U1 is a large Pin-1-origin DIP/module extending +20mm right and +30mm down
+    pads = [
+        Pad("U1", "1", "3V3", 10.0, 10.0, 1.7, 1.7, "rect", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("U1", "2", "GND", 10.0, 12.54, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("U1", "3", "SDA", 28.0, 10.0, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("U1", "4", "SCL", 28.0, 38.0, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        # Two thru-hole headers with Pin-1 origin (extending +0..+10mm downward)
+        Pad("J1", "1", "VIN", 10.0, 10.0, 1.7, 1.7, "rect", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("J1", "2", "GND", 10.0, 12.54, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("J1", "3", "3V3", 10.0, 15.08, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("J2", "1", "SDA", 12.0, 12.0, 1.7, 1.7, "rect", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("J2", "2", "SCL", 12.0, 14.54, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+        Pad("J2", "3", "GND", 12.0, 17.08, 1.7, 1.7, "circle", "thru_hole", 1.0, ["*.Cu"]),
+    ]
+    fps = [
+        Footprint("U1", "ESP32", 10.0, 10.0, pad_indices=[0, 1, 2, 3],
+                  crtyd_min_x_mm=-2.0, crtyd_min_y_mm=-2.0, crtyd_max_x_mm=20.0, crtyd_max_y_mm=30.0,
+                  has_real_courtyard=True),
+        Footprint("J1", "HDR_PWR", 10.0, 10.0, pad_indices=[4, 5, 6],
+                  crtyd_min_x_mm=-1.5, crtyd_min_y_mm=-1.5, crtyd_max_x_mm=1.5, crtyd_max_y_mm=6.6,
+                  has_real_courtyard=True),
+        Footprint("J2", "HDR_I2C", 12.0, 12.0, pad_indices=[7, 8, 9],
+                  crtyd_min_x_mm=-1.5, crtyd_min_y_mm=-1.5, crtyd_max_x_mm=1.5, crtyd_max_y_mm=6.6,
+                  has_real_courtyard=True),
+    ]
+    b = BoardModel(
+        name="Asym_Test",
+        width_mm=65.0,
+        height_mm=55.0,
+        outline_mm=[(0, 0), (65, 0), (65, 55), (0, 55)],
+        pads=pads,
+        footprints=fps,
+    )
+    stats = auto_place_board(b)
+    assert stats.overlaps_remaining == 0, f"Courtyard overlaps remained: {stats.overlaps_remaining}"
+    assert stats.drill_conflicts_remaining == 0, f"Drill conflicts remained: {stats.drill_conflicts_remaining}"
+    for i in range(len(fps)):
+        for j in range(i + 1, len(fps)):
+            assert not _overlaps(fps[i], fps[j], margin_mm=0.2)
+            assert not _drill_or_pad_conflict(fps[i], fps[j], b.pads)
