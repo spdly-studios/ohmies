@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Senior-engineer circuit-aware PCB Auto-Placement engine for Ohmies.
 
 Key guarantees & capabilities:

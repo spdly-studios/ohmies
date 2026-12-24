@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Headless KiCad 10 (.kicad_pcb) S-expression reader and writer.
 
 Zero dependency on `pcbnew` or `kipy`, enabling standalone CLI routing,

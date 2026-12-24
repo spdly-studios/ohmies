@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Tests for JLCPCB optimization, DFM cost-tier audit, and true Edge.Cuts polygon containment."""
 
 from ohmies.copper_pour import generate_copper_pours

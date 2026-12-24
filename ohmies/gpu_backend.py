@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """High-throughput hardware GPU compute backend for Ohmies.
 
 Optimized for NVIDIA GeForce RTX 5060 (Vulkan/D3D12 via WGPU):

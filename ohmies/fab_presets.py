@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Unified PCB design config preset sets for Ohmies (JLCPCB, PCBWay, Custom, Adaptive).
 
 Keeps Ohmies highly adaptive: presets provide manufacturing floors and preferred

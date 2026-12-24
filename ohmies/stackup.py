@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Standard 1-layer to 4-layer PCB stackup presets."""
 
 from __future__ import annotations

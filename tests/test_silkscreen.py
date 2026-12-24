@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Tests for intelligent silkscreen placement and end-to-end PCB design flow."""
 
 from ohmies.models import BoardModel, DesignRules, Footprint, Pad

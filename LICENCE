@@ -1,0 +1,103 @@
+Ohmies Licence, version 1.0
+
+SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+SPDX-FileCopyrightText: 2026 spdly-studios
+
+Copyright (c) 2026 spdly-studios. All rights reserved.
+
+Ohmies is source-available. It is not open source. This licence gives you
+none of the freedoms an open-source licence gives, and nothing in this
+repository may be described as open source.
+
+This licence covers every file in this repository except
+ohmies/kicad_swig.py, which is licensed under GPL-3.0-or-later. Section 8
+explains that one exception.
+
+1. What you may do
+
+Subject to this licence you may:
+
+  a. read the source code;
+  b. run the software for your own personal, non-commercial purposes;
+  c. change the source code for your own private use.
+
+2. What you must not do
+
+You must not:
+
+  a. use the software, or any part of it, for commercial purposes. This
+     includes use in paid work, in a product or service you sell or offer for
+     sale, in work you are paid to do, and in any activity whose purpose is
+     revenue;
+  b. repurpose it: do not take its code, algorithms, formulas, data tables,
+     documentation or other parts and use them in another project, product,
+     publication or work of any kind;
+  c. redistribute it, in source or built form, in whole or in part, whether
+     or not you have changed it;
+  d. distribute, publish, upload, or otherwise pass on any changed version.
+     Section 1(c) allows changes only for private use: a changed copy stays
+     with you.
+
+3. Attribution
+
+Wherever you write about Ohmies in public, credit it. That covers papers,
+reports, articles, videos, project pages, READMEs and talks. Name Ohmies and
+spdly-studios as the source, and keep this file and its copyright notice with
+any copy you are allowed to keep.
+
+4. No other rights
+
+All rights not granted here are reserved. You get no right to use the Ohmies
+name, logo or other marks except to credit the project as section 3 requires.
+
+5. Contributions
+
+A contribution is any code, test, documentation, data or other change you
+send for inclusion in this repository, by pull request or any other means. By
+sending one you agree that:
+
+  a. you own it or otherwise have the right to license it;
+  b. you license it to spdly-studios on a perpetual, worldwide, royalty-free,
+     irrevocable basis, including the right to relicense it, sublicense it,
+     and license it commercially;
+  c. it becomes part of Ohmies and is covered by this licence for everyone
+     else, on the same terms as the rest of the code.
+
+6. Patent grant
+
+spdly-studios grants you a non-exclusive, worldwide, royalty-free licence
+under patent claims that spdly-studios owns or can license, and that are
+necessarily infringed by using, running or privately modifying the software as
+distributed. This grant covers only the uses section 1 permits, and it lasts
+only as long as your rights under this licence last. If you bring a
+patent claim alleging that Ohmies infringes a patent, your patent licence and
+all your rights under this licence end on the day you file it.
+
+7. Termination
+
+Any breach of this licence ends your rights under it immediately, with no
+notice. On termination you must stop using the software and delete every copy
+and every changed version you hold. Sections 3, 5, 6 (for acts before
+termination), 9 and 10 survive termination.
+
+8. The one exception: ohmies/kicad_swig.py
+
+ohmies/kicad_swig.py is licensed under GPL-3.0-or-later, not under this
+licence. It imports pcbnew, the KiCad Python module, which is GPL-3.0-or-later
+code, so that file carries the GPL and its SPDX header says so. Every other
+file in this repository is covered by this licence.
+
+9. No warranty
+
+The software is provided "as is", without warranty of any kind, express or
+implied, including any warranty of merchantability, fitness for a particular
+purpose, title or non-infringement. You use it at your own risk, and you are
+responsible for checking any board, report or manufacturing data it produces
+before you rely on it.
+
+10. Limitation of liability
+
+To the fullest extent the law allows, spdly-studios is not liable for any
+loss, damage, cost or claim arising from the software or from this licence,
+whether direct, indirect, incidental, special or consequential, and whether in
+contract, tort or otherwise, even if told such loss was possible.

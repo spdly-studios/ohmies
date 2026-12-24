@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Tests for PCB impedance calculators and inverse trace-width solvers."""
 
 from ohmies.impedance import (

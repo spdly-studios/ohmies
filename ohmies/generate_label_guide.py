@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Generate static HTML net-label reference page directly from `ohmies/label_spec.json`.
 
 Usage:

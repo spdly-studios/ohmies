@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Ohmies: GPU-accelerated 1-4 layer PCB router with impedance control and SI analysis for KiCad 10."""
 
 __version__ = "1.0.0"

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """High-performance flicker-free 2D PCB preview canvas for Ohmies."""
 
 from __future__ import annotations

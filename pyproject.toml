@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Circuit-aware PCB auto-placement, 1-4 layer GPU/CPU routing, copper pour, silkscreen, controlled impedance, and SI/PI/DFM checks for KiCad 10"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = {text = "LicenseRef-Ohmies-1.0"}
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GPL because it imports pcbnew, the KiCad module, which is GPL-3.0-or-later code.
+
 """Legacy KiCad 10 SWIG ActionPlugin adapter (`pcbnew`)."""
 
 from __future__ import annotations

@@ -1,8 +1,10 @@
 # Ohmies — Resistance is Futile
 
-> Open-source, GPU-accelerated PCB auto-placement, 1–4 layer routing, silkscreen, SI/PI, and DFM studio for **KiCad 10**
+> Source-available, GPU-accelerated PCB auto-placement, 1–4 layer routing, silkscreen, SI/PI, and DFM studio for **KiCad 10**
 
 Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and via standalone CLI/GUI): **circuit-aware placement, universal GPU/CPU routing, copper pouring, collision-free silkscreen, controlled impedance, signal/power integrity analysis, IPC standards audits, and JLCPCB / PCBWay / Custom DFM configs**.
+
+Ohmies is source-available, not open source. You may read it, run it for personal non-commercial work, and change it privately. You may not use it commercially, repurpose it, or redistribute it or a changed copy, and credit is required. One file, `ohmies/kicad_swig.py`, is licensed GPL-3.0-or-later because it imports KiCad's `pcbnew`. The terms are in [LICENCE](LICENCE).
 
 ---
 
@@ -15,6 +17,8 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 | [net-labels.html](net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
 | [index.html](index.html) | Project website (published by GitHub Pages from `main` / repository root to https://ohmies.spdly.ro.to/) |
 | [SPEC.md](SPEC.md) | Product & technical specification |
+| [LICENCE](LICENCE) | Licence terms (source-available, not open source) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | What a contribution means, and how to send one |
 
 ---
 
@@ -155,6 +159,8 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ├── styles.css                   # Website stylesheet
 ├── app.js                       # Website interactions & GSAP choreography
 ├── DOCUMENTATION.md             # Full install, CLI, presets & architecture docs
+├── LICENCE                      # Ohmies Licence 1.0 (source-available)
+├── CONTRIBUTING.md              # Contribution terms and pull request rules
 ├── CNAME                        # GitHub Pages custom domain (ohmies.spdly.ro.to)
 ├── .nojekyll                    # Serve the site as-is, no Jekyll build
 ├── assets/                      # Transparent logo, screenshots & label_spec.json
@@ -178,7 +184,7 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 │   ├── standards_engine.py      # IPC-2221B / 2152 / 2141 / 6012 / 7351B audit
 │   ├── adaptive_advisor.py      # Density/congestion profiler & rule adapter
 │   ├── kicad_ipc.py             # KiCad 10/11 IPC API adapter (kipy)
-│   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew)
+│   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew); GPL-3.0-or-later
 │   ├── kicad_sexpr.py           # Headless .kicad_pcb S-expression reader/writer
 │   ├── label_spec.json          # 17-class net-label specification (schema v2)
 │   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
@@ -188,6 +194,15 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 
 ---
 
-## License
+## Licence
 
-MIT — see [pyproject.toml](pyproject.toml).
+Ohmies is source-available under the Ohmies Licence 1.0 ([LICENCE](LICENCE)). It is not open source.
+
+- Personal, non-commercial use, reading the source, and private changes are allowed.
+- Commercial use, repurposing any part of it in another project, and redistributing it or a changed version are not.
+- Public writing about Ohmies must credit Ohmies and spdly-studios.
+- Contributions are licensed to spdly-studios so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and carries a GPL SPDX header. Every other file carries `SPDX-License-Identifier: LicenseRef-Ohmies-1.0`.
+
+The package metadata names the same licence: `license = {text = "LicenseRef-Ohmies-1.0"}` in [pyproject.toml](pyproject.toml) and `"license": "LicenseRef-Ohmies-1.0"` in [plugin.json](plugin.json).

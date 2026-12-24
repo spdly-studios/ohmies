@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ohmies — Resistance is Futile | Open-Source PCB Automation for KiCad 10</title>
-  <meta name="description" content="Ohmies is an open-source, GPU-accelerated PCB auto-placement, routing, copper pour, silkscreen, impedance, SI/PI, IPC standards, and JLCPCB/PCBWay DFM suite for KiCad 10.">
+  <title>Ohmies — Resistance is Futile | Source-Available PCB Automation for KiCad 10</title>
+  <meta name="description" content="Ohmies is a source-available, GPU-accelerated PCB auto-placement, routing, copper pour, silkscreen, impedance, SI/PI, IPC standards, and JLCPCB/PCBWay DFM suite for KiCad 10.">
   <link rel="canonical" href="https://ohmies.spdly.ro.to/">
   <meta property="og:title" content="Ohmies — Resistance is Futile">
-  <meta property="og:description" content="Stop playing connect the dots. Open-source GPU-accelerated PCB automation for KiCad 10.">
+  <meta property="og:description" content="Stop playing connect the dots. Source-available GPU-accelerated PCB automation for KiCad 10.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ohmies.spdly.ro.to/">
   <meta property="og:image" content="https://ohmies.spdly.ro.to/assets/app-board.png">
@@ -38,11 +38,11 @@
       <a href="#capabilities">Capabilities</a>
       <a href="#performance">Performance</a>
       <a href="#software">Software</a>
-      <a href="#open-source">Open Source</a>
+      <a href="#source">Source &amp; Licence</a>
       <a href="labels.html">Net Labels</a>
     </nav>
 
-    <a class="btn btn--primary nav-cta" href="#open-source">Install</a>
+    <a class="btn btn--primary nav-cta" href="#source">Install</a>
   </header>
 
   <main id="main">
@@ -66,7 +66,7 @@
       <div class="hero-meta-bar">
         <span><span class="status-dot"></span>KICAD 10 IPC &amp; CLI READY</span>
         <span>1–4 LAYER FR-4 · WEBGPU · CUDA · CPU FALLBACK</span>
-        <span class="stamp stamp--copper">OPEN SOURCE · LOCAL FIRST</span>
+        <span class="stamp stamp--copper">SOURCE-AVAILABLE · LOCAL FIRST</span>
       </div>
 
       <div class="hero-grid">
@@ -82,7 +82,7 @@
             copper pours, collision-free silkscreen, SI/PI analysis, and fab-aware DFM — right inside KiCad 10.
           </p>
           <div class="hero-actions">
-            <a class="btn btn--primary" href="#open-source">Download &amp; Install ↗</a>
+            <a class="btn btn--primary" href="#source">Download &amp; Install ↗</a>
             <a class="btn btn--ghost" href="https://github.com/spdly-studios/ohmies" target="_blank" rel="noopener noreferrer" data-repo-link>GitHub Source</a>
             <a class="btn btn--ghost" href="labels.html">Net Labels Guide</a>
           </div>
@@ -500,16 +500,27 @@
       </div>
     </section>
 
-    <!-- 06 — OPEN SOURCE -->
-    <section id="open-source" class="opensource halftone-bg">
+    <!-- 06 — SOURCE & LICENCE -->
+    <section id="source" class="opensource halftone-bg">
       <div class="os-inner">
-        <span class="eyebrow" style="color:var(--void); background:var(--copper); padding:0.3rem 0.7rem;">06 · Open Source</span>
+        <span class="eyebrow" style="color:var(--void); background:var(--copper); padding:0.3rem 0.7rem;">06 · Source &amp; Licence</span>
         <h2 class="os-title display">
           NO SECRET <span>SAUCE.</span>
         </h2>
         <p style="font-size:1.1rem; max-width:660px; font-weight:500;">
           Every solver, WGSL shader, placement heuristic, impedance formula, and DFM table is readable Python. No telemetry, no account wall, no cloud dependency. Inspect it, break it, send a PR.
         </p>
+
+        <div style="max-width:780px; margin:0 0 2rem; padding:1.2rem 1.4rem; background:var(--cream); border:2.5px solid var(--void); box-shadow:6px 6px 0 var(--void);">
+          <span class="stamp stamp--solid">LICENCE</span>
+          <p style="margin:0.9rem 0 0; font-weight:700;">Source-available, not open source.</p>
+          <p style="margin:0.45rem 0 0;">
+            Ohmies is published so it can be read, run for personal non-commercial work, and changed privately. Commercial use, repurposing any part of it, and redistributing it or a changed copy are not allowed, and public writing about it must credit Ohmies and spdly-studios. The full terms are in <a href="https://github.com/spdly-studios/ohmies/blob/main/LICENCE">LICENCE</a>.
+          </p>
+          <p style="margin:0.45rem 0 0;">
+            One file is the exception: <code>ohmies/kicad_swig.py</code> imports <code>pcbnew</code>, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later. Every other file carries <code>SPDX-License-Identifier: LicenseRef-Ohmies-1.0</code>.
+          </p>
+        </div>
 
         <div class="os-grid">
           <div class="code-block">
@@ -518,6 +529,7 @@
               <button type="button" class="copy-btn" id="copy-install">Copy</button>
             </div>
             <pre id="install-cmd"># 1. Install Ohmies into KiCad 10 plugins/ohmies
+#    (run this with the Python bundled with KiCad 10)
 python install_plugin.py
 
 # 2. Check GPU, CUDA, and CPU fallback chain
@@ -548,8 +560,8 @@ python -m ohmies jlc-audit board.kicad_pcb</pre>
             <div class="os-card">
               <span class="stamp stamp--copper">CONTRIBUTE</span>
               <h3>Open Tracks</h3>
-              <p>BGA fanout, push-and-shove editing, Linux/macOS IPC polish, and more fab profiles welcome.</p>
-              <a href="https://github.com/spdly-studios/ohmies" target="_blank" rel="noopener noreferrer" data-repo-link>Browse Repository ↗</a>
+              <p>BGA fanout, push-and-shove editing, Linux/macOS IPC polish, and more fab profiles welcome. Contributions are licensed to spdly-studios so the project can stay non-commercial and still take outside work.</p>
+              <a href="https://github.com/spdly-studios/ohmies/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribution terms ↗</a>
             </div>
           </div>
         </div>
@@ -566,7 +578,7 @@ python -m ohmies jlc-audit board.kicad_pcb</pre>
           <span>FUTILE</span> LONG ENOUGH.
         </h2>
         <div class="final-actions">
-          <a class="btn btn--dark" href="#open-source">Install Ohmies ↗</a>
+          <a class="btn btn--dark" href="#source">Install Ohmies ↗</a>
           <a class="btn btn--ghost" href="labels.html" style="border-color:#0B0B0B; color:#0B0B0B; background:#F5EDE3; box-shadow:5px 5px 0 #0B0B0B;">Browse Net Labels</a>
         </div>
       </div>
@@ -581,6 +593,7 @@ python -m ohmies jlc-audit board.kicad_pcb</pre>
       <a href="#performance">Benchmarks</a>
       <a href="#software">Interface</a>
       <a href="labels.html">Net Labels</a>
+      <a href="#source">Licence</a>
     </div>
   </footer>
 

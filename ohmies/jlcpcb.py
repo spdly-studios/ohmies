@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """JLCPCB manufacturing capabilities, impedance stackups, and cost-tier DFM auditor.
 
 Encodes real JLCPCB 1L / 2L / 4L PCB & SMT assembly (PCBA) capabilities so Ohmies

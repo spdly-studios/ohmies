@@ -187,3 +187,16 @@ To publish:
 - **`kicad-cli` DRC unavailable**: Ensure KiCad's `bin` directory is on your system `PATH`.
 - **Silkscreen labels missing or close on dense boards**: Lower **Edge Margin (mm)** on the **Board** tab (default `2.00 mm`) and re-run step `04 SILK`.
 - **Keepouts look offset after placement**: Ensure you are running the latest `ohmies` install (`ohmies/placer.py` rigidly syncs `owner_ref` keepout polygons with moved/rotated footprints).
+
+---
+
+## 8. Licence and Contributing
+
+Ohmies is source-available, not open source. `LICENCE` holds the terms in full. In short:
+
+- You may read the source, run it for personal non-commercial work, and change it for private use.
+- You may not use it commercially, repurpose any part of it in another project, redistribute it, or distribute a changed version.
+- Public writing about Ohmies must credit Ohmies and spdly-studios.
+- Contributions are licensed to spdly-studios on a perpetual, irrevocable basis that allows relicensing, including commercially. `CONTRIBUTING.md` states what a contribution means and the pull request rules.
+
+Every file carries `SPDX-License-Identifier: LicenseRef-Ohmies-1.0` except `ohmies/kicad_swig.py`. That file imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so it is licensed `GPL-3.0-or-later` and its header says so. Keep any new `pcbnew` use out of the other modules: use `ohmies/kicad_ipc.py` (IPC) or `ohmies/kicad_sexpr.py` (headless) instead.

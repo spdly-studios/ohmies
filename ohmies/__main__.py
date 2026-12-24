@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Standalone CLI & GUI entrypoint for Ohmies."""
 
 from __future__ import annotations

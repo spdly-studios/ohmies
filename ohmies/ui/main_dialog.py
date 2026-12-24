@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Clean, tabbed Ohmies dark EDA studio UI (IPC, SWIG, standalone)."""
 
 from __future__ import annotations

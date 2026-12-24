@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Intelligent Silkscreen Reference Placement Engine for Ohmies.
 
 Guarantees every footprint's reference designator (`U1`, `R1`, `J5`, `C2`...) is:

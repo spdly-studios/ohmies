@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Ohmies dark precision EDA design tokens & owner-drawn widgets.
 
 Palette: Void #0B0B0B · Panel #151820 · Cream #F5EDE3 · Copper #FF7A00

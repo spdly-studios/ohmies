@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Multi-core + GPU-accelerated routing engine upgrades for Ohmies.
 
 Contains vectorized NumPy rasterization, GIL-releasing parallel per-layer

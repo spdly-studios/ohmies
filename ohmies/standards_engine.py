@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Executable PCB Engineering Standards & Compliance Engine for Ohmies.
 
 Implements quantitative checks and live rules from:

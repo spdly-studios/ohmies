@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Multi-layer (1L, 2L, 3L, 4L) routing & end-to-end KiCad 10 DRC tests."""
 
 import json

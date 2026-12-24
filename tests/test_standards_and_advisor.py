@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Tests for executable IPC/EMC/DFM standards engine and adaptive board advisor."""
 
 from ohmies.adaptive_advisor import apply_adaptive_profile, profile_board

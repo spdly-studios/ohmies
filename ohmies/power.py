@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """IPC-2221 power trace width, DC resistance, IR drop, and current density calculators."""
 
 from __future__ import annotations

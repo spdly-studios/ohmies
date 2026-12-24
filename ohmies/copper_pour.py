@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+
 """Automatic GND/Power copper pour zone generator & polygon helpers for Ohmies."""
 
 from __future__ import annotations
