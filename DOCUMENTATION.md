@@ -196,6 +196,7 @@ Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not o
 
 - You may read the source, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions.
 - Commercial use needs a separate licence from the licensor, Shivaprasad V.
+- Credit is required when you pass a copy on: the `LICENCE` carries `Required Notice: Copyright Shivaprasad V (2026)`, and the Notices clause requires every copy you redistribute to carry it.
 - Contributions are accepted under the same terms and licensed to Shivaprasad V on a perpetual, irrevocable basis that allows relicensing, including commercially. `CONTRIBUTING.md` states what a contribution means and the pull request rules.
 
 Every file carries `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` except `ohmies/kicad_swig.py`. That file imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so it is licensed `GPL-3.0-or-later` and its header says so. Keep any new `pcbnew` use out of the other modules: use `ohmies/kicad_ipc.py` (IPC) or `ohmies/kicad_sexpr.py` (headless) instead.

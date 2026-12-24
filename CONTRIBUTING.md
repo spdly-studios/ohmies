@@ -40,7 +40,7 @@ Every Python file starts with these two lines:
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ```
 
-Keep them in new files you add. `PolyForm-Noncommercial-1.0.0` is the PolyForm Noncommercial License 1.0.0 in [LICENCE](LICENCE).
+Keep them in new files you add. `PolyForm-Noncommercial-1.0.0` is the PolyForm Noncommercial License 1.0.0 in [LICENCE](LICENCE), which also carries `Required Notice: Copyright Shivaprasad V (2026)`; the Notices clause makes that notice binding, so any copy passed on must carry it.
 
 `ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and its header says so. Do not add another `pcbnew` import anywhere else: it would pull a file out of the PolyForm Noncommercial License 1.0.0 and into the GPL. Use the IPC adapter in `ohmies/kicad_ipc.py` or the headless reader in `ohmies/kicad_sexpr.py` instead.
 

@@ -116,7 +116,7 @@ Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `Stackup
 
 ## 8. Licence
 
-Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. It is published so it can be read, run, changed and shared for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor, Shivaprasad V. The full terms are in `LICENCE`.
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. It is published so it can be read, run, changed and shared for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor, Shivaprasad V. The full terms are in `LICENCE`, which carries `Required Notice: Copyright Shivaprasad V (2026)`; the Notices clause makes that notice binding, so any copy passed on must carry it.
 
 Every file is covered by the PolyForm Noncommercial License 1.0.0 (`SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`) except `ohmies/kicad_swig.py`, which imports `pcbnew`, the GPL-3.0-or-later KiCad Python module, and is licensed GPL-3.0-or-later (`SPDX-License-Identifier: GPL-3.0-or-later`).
 
