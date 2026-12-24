@@ -6,6 +6,8 @@ Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not o
 
 A contribution is any code, test, documentation, data table or other change you send for inclusion in this repository, by pull request or any other means.
 
+In plain terms: by sending a contribution you license it to Shivaprasad V under the same PolyForm Noncommercial License 1.0.0 terms as the rest of the project, and you confirm that you have the right to license it. Those are the three points below.
+
 By sending a contribution you agree that:
 
 1. You own it, or you have the right to license it.
