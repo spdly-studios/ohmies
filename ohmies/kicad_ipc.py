@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Shivaprasad V
-# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """KiCad 10/11 IPC API adapter using `kicad-python` (`kipy`).
 

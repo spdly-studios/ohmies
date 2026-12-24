@@ -192,11 +192,10 @@ To publish:
 
 ## 8. Licence and Contributing
 
-Ohmies is source-available, not open source. `LICENCE` holds the terms in full. In short:
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. `LICENCE` holds the terms in full. In short:
 
-- You may read the source, run it for personal non-commercial work, and change it for private use.
-- You may not use it commercially, repurpose any part of it in another project, redistribute it, or distribute a changed version.
-- Public writing about Ohmies must credit Ohmies and Shivaprasad V.
-- Contributions are licensed to Shivaprasad V on a perpetual, irrevocable basis that allows relicensing, including commercially. `CONTRIBUTING.md` states what a contribution means and the pull request rules.
+- You may read the source, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions.
+- Commercial use needs a separate licence from the licensor, Shivaprasad V.
+- Contributions are accepted under the same terms and licensed to Shivaprasad V on a perpetual, irrevocable basis that allows relicensing, including commercially. `CONTRIBUTING.md` states what a contribution means and the pull request rules.
 
-Every file carries `SPDX-License-Identifier: LicenseRef-Ohmies-1.0` except `ohmies/kicad_swig.py`. That file imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so it is licensed `GPL-3.0-or-later` and its header says so. Keep any new `pcbnew` use out of the other modules: use `ohmies/kicad_ipc.py` (IPC) or `ohmies/kicad_sexpr.py` (headless) instead.
+Every file carries `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` except `ohmies/kicad_swig.py`. That file imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so it is licensed `GPL-3.0-or-later` and its header says so. Keep any new `pcbnew` use out of the other modules: use `ohmies/kicad_ipc.py` (IPC) or `ohmies/kicad_sexpr.py` (headless) instead.

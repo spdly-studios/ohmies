@@ -3,7 +3,7 @@
   "identifier": "com.ohmies.router",
   "name": "Ohmies",
   "description": "Circuit-aware auto-placement, 1-4 layer routing, copper pour, silkscreen, and SI/DRC checks for KiCad PCBs",
-  "license": "LicenseRef-Ohmies-1.0",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "runtime": {
     "type": "python"
   },

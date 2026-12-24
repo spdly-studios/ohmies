@@ -1,6 +1,6 @@
 # Contributing to Ohmies
 
-Ohmies is source-available, not open source. It is published so it can be read, run and changed privately, not so it can be redistributed, repurposed or sold. Read [LICENCE](LICENCE) before you send anything.
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. It is published so it can be read, run, changed and shared for noncommercial purposes, not so it can be used commercially. Read [LICENCE](LICENCE) before you send anything.
 
 ## What a contribution means here
 
@@ -10,7 +10,7 @@ By sending a contribution you agree that:
 
 1. You own it, or you have the right to license it.
 2. You license it to Shivaprasad V on a perpetual, worldwide, royalty-free, irrevocable basis, including the right to relicense it, sublicense it and license it commercially.
-3. It becomes part of Ohmies and is covered by the Ohmies Licence for everyone else, on the same terms as the rest of the code.
+3. It becomes part of Ohmies and is covered by the PolyForm Noncommercial License 1.0.0 for everyone else, on the same terms as the rest of the code.
 
 Point 2 is what lets this project take outside work while staying non-commercial. Without it a patch could not be relicensed, and the two positions cannot both hold. If you do not agree to it, open an issue instead of a pull request.
 
@@ -37,12 +37,12 @@ Every Python file starts with these two lines:
 
 ```python
 # SPDX-FileCopyrightText: 2026 Shivaprasad V
-# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ```
 
-Keep them in new files you add. `LicenseRef-Ohmies-1.0` is the Ohmies Licence in [LICENCE](LICENCE).
+Keep them in new files you add. `PolyForm-Noncommercial-1.0.0` is the PolyForm Noncommercial License 1.0.0 in [LICENCE](LICENCE).
 
-`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and its header says so. Do not add another `pcbnew` import anywhere else: it would pull a file out of the Ohmies Licence and into the GPL. Use the IPC adapter in `ohmies/kicad_ipc.py` or the headless reader in `ohmies/kicad_sexpr.py` instead.
+`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and its header says so. Do not add another `pcbnew` import anywhere else: it would pull a file out of the PolyForm Noncommercial License 1.0.0 and into the GPL. Use the IPC adapter in `ohmies/kicad_ipc.py` or the headless reader in `ohmies/kicad_sexpr.py` instead.
 
 ## Documentation
 

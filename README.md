@@ -4,7 +4,7 @@
 
 Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and via standalone CLI/GUI): **circuit-aware placement, universal GPU/CPU routing, copper pouring, collision-free silkscreen, controlled impedance, signal/power integrity analysis, IPC standards audits, and JLCPCB / PCBWay / Custom DFM configs**.
 
-Ohmies is source-available, not open source. You may read it, run it for personal non-commercial work, and change it privately. You may not use it commercially, repurpose it, or redistribute it or a changed copy, and credit is required. One file, `ohmies/kicad_swig.py`, is licensed GPL-3.0-or-later because it imports KiCad's `pcbnew`. The terms are in [LICENCE](LICENCE).
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. You may read it, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor. One file, `ohmies/kicad_swig.py`, is licensed GPL-3.0-or-later because it imports KiCad's `pcbnew`. The terms are in [LICENCE](LICENCE).
 
 ---
 
@@ -17,7 +17,7 @@ Ohmies is source-available, not open source. You may read it, run it for persona
 | [net-labels.html](net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
 | [index.html](index.html) | Project website (published by GitHub Pages from `main` / repository root to https://ohmies.spdly.ro.to/) |
 | [SPEC.md](SPEC.md) | Product & technical specification |
-| [LICENCE](LICENCE) | Licence terms (source-available, not open source) |
+| [LICENCE](LICENCE) | PolyForm Noncommercial License 1.0.0 (source-available, not open source) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | What a contribution means, and how to send one |
 
 ---
@@ -159,7 +159,7 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ├── styles.css                   # Website stylesheet
 ├── app.js                       # Website interactions & GSAP choreography
 ├── DOCUMENTATION.md             # Full install, CLI, presets & architecture docs
-├── LICENCE                      # Ohmies Licence 1.0 (source-available)
+├── LICENCE                      # PolyForm Noncommercial License 1.0.0
 ├── CONTRIBUTING.md              # Contribution terms and pull request rules
 ├── CNAME                        # GitHub Pages custom domain (ohmies.spdly.ro.to)
 ├── .nojekyll                    # Serve the site as-is, no Jekyll build
@@ -196,13 +196,14 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 
 ## Licence
 
-Ohmies is source-available under the Ohmies Licence 1.0 ([LICENCE](LICENCE)). It is not open source.
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0 ([LICENCE](LICENCE)). It is not open source.
 
-- Personal, non-commercial use, reading the source, and private changes are allowed.
-- Commercial use, repurposing any part of it in another project, and redistributing it or a changed version are not.
-- Public writing about Ohmies must credit Ohmies and Shivaprasad V.
-- Contributions are licensed to Shivaprasad V so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Noncommercial use is allowed: personal use, study, hobby projects, and use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions.
+- You may change the software and share copies of it, provided the licence terms travel with every copy.
+- Commercial use needs a separate licence from the licensor, Shivaprasad V.
+- Contributions are accepted under the same terms and are licensed to Shivaprasad V so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Credit is appreciated, not required: if you write about Ohmies, name Ohmies and Shivaprasad V.
 
-`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and carries a GPL SPDX header. Every other file carries `SPDX-License-Identifier: LicenseRef-Ohmies-1.0`.
+`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and carries a GPL SPDX header. Every other file carries `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`.
 
-The package metadata names the same licence: `license = {text = "LicenseRef-Ohmies-1.0"}` in [pyproject.toml](pyproject.toml) and `"license": "LicenseRef-Ohmies-1.0"` in [plugin.json](plugin.json).
+The package metadata names the same licence: `license = {text = "PolyForm-Noncommercial-1.0.0"}` in [pyproject.toml](pyproject.toml) and `"license": "PolyForm-Noncommercial-1.0.0"` in [plugin.json](plugin.json).

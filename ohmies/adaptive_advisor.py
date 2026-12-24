@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Shivaprasad V
-# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """Adaptive Board-Profiling Brain for Ohmies.
 

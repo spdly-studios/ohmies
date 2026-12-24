@@ -1,103 +1,133 @@
-Ohmies Licence, version 1.0
+Copyright (c) 2026 Shivaprasad V
 
-SPDX-License-Identifier: LicenseRef-Ohmies-1.0
-SPDX-FileCopyrightText: 2026 Shivaprasad V
+# PolyForm Noncommercial License 1.0.0
 
-Copyright (c) 2026 Shivaprasad V. All rights reserved.
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
 
-Ohmies is source-available. It is not open source. This licence gives you
-none of the freedoms an open-source licence gives, and nothing in this
-repository may be described as open source.
+## Acceptance
 
-This licence covers every file in this repository except
-ohmies/kicad_swig.py, which is licensed under GPL-3.0-or-later. Section 8
-explains that one exception.
+In order to get any license under these terms, you must agree
+to them as both strict obligations and conditions to all
+your licenses.
 
-1. What you may do
+## Copyright License
 
-Subject to this licence you may:
+The licensor grants you a copyright license for the
+software to do everything you might do with the software
+that would otherwise infringe the licensor's copyright
+in it for any permitted purpose.  However, you may
+only distribute the software according to [Distribution
+License](#distribution-license) and make changes or new works
+based on the software according to [Changes and New Works
+License](#changes-and-new-works-license).
 
-  a. read the source code;
-  b. run the software for your own personal, non-commercial purposes;
-  c. change the source code for your own private use.
+## Distribution License
 
-2. What you must not do
+The licensor grants you an additional copyright license
+to distribute copies of the software.  Your license
+to distribute covers distributing the software with
+changes and new works permitted by [Changes and New Works
+License](#changes-and-new-works-license).
 
-You must not:
+## Notices
 
-  a. use the software, or any part of it, for commercial purposes. This
-     includes use in paid work, in a product or service you sell or offer for
-     sale, in work you are paid to do, and in any activity whose purpose is
-     revenue;
-  b. repurpose it: do not take its code, algorithms, formulas, data tables,
-     documentation or other parts and use them in another project, product,
-     publication or work of any kind;
-  c. redistribute it, in source or built form, in whole or in part, whether
-     or not you have changed it;
-  d. distribute, publish, upload, or otherwise pass on any changed version.
-     Section 1(c) allows changes only for private use: a changed copy stays
-     with you.
+You must ensure that anyone who gets a copy of any part of
+the software from you also gets a copy of these terms or the
+URL for them above, as well as copies of any plain-text lines
+beginning with `Required Notice:` that the licensor provided
+with the software.  For example:
 
-3. Attribution
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
 
-Wherever you write about Ohmies in public, credit it. That covers papers,
-reports, articles, videos, project pages, READMEs and talks. Name Ohmies and
-Shivaprasad V as the source, and keep this file and its copyright notice with
-any copy you are allowed to keep.
+## Changes and New Works License
 
-4. No other rights
+The licensor grants you an additional copyright license to
+make changes and new works based on the software for any
+permitted purpose.
 
-All rights not granted here are reserved. You get no right to use the Ohmies
-name, logo or other marks except to credit the project as section 3 requires.
+## Patent License
 
-5. Contributions
+The licensor grants you a patent license for the software that
+covers patent claims the licensor can license, or becomes able
+to license, that you would infringe by using the software.
 
-A contribution is any code, test, documentation, data or other change you
-send for inclusion in this repository, by pull request or any other means. By
-sending one you agree that:
+## Noncommercial Purposes
 
-  a. you own it or otherwise have the right to license it;
-  b. you license it to Shivaprasad V on a perpetual, worldwide, royalty-free,
-     irrevocable basis, including the right to relicense it, sublicense it,
-     and license it commercially;
-  c. it becomes part of Ohmies and is covered by this licence for everyone
-     else, on the same terms as the rest of the code.
+Any noncommercial purpose is a permitted purpose.
 
-6. Patent grant
+## Personal Uses
 
-Shivaprasad V grants you a non-exclusive, worldwide, royalty-free licence
-under patent claims that Shivaprasad V owns or can license, and that are
-necessarily infringed by using, running or privately modifying the software as
-distributed. This grant covers only the uses section 1 permits, and it lasts
-only as long as your rights under this licence last. If you bring a
-patent claim alleging that Ohmies infringes a patent, your patent licence and
-all your rights under this licence end on the day you file it.
+Personal use for research, experiment, and testing for
+the benefit of public knowledge, personal study, private
+entertainment, hobby projects, amateur pursuits, or religious
+observance, without any anticipated commercial application,
+is use for a permitted purpose.
 
-7. Termination
+## Noncommercial Organizations
 
-Any breach of this licence ends your rights under it immediately, with no
-notice. On termination you must stop using the software and delete every copy
-and every changed version you hold. Sections 3, 5, 6 (for acts before
-termination), 9 and 10 survive termination.
+Use by any charitable organization, educational institution,
+public research organization, public safety or health
+organization, environmental protection organization,
+or government institution is use for a permitted purpose
+regardless of the source of funding or obligations resulting
+from the funding.
 
-8. The one exception: ohmies/kicad_swig.py
+## Fair Use
 
-ohmies/kicad_swig.py is licensed under GPL-3.0-or-later, not under this
-licence. It imports pcbnew, the KiCad Python module, which is GPL-3.0-or-later
-code, so that file carries the GPL and its SPDX header says so. Every other
-file in this repository is covered by this licence.
+You may have "fair use" rights for the software under the
+law. These terms do not limit them.
 
-9. No warranty
+## No Other Rights
 
-The software is provided "as is", without warranty of any kind, express or
-implied, including any warranty of merchantability, fitness for a particular
-purpose, title or non-infringement. You use it at your own risk, and you are
-responsible for checking any board, report or manufacturing data it produces
-before you rely on it.
+These terms do not allow you to sublicense or transfer any of
+your licenses to anyone else, or prevent the licensor from
+granting licenses to anyone else.  These terms do not imply
+any other licenses.
 
-10. Limitation of liability
+## Patent Defense
 
-To the fullest extent the law allows, Shivaprasad V is not liable for any
-loss, damage, cost or claim arising from the software or from this licence,
-whether direct, indirect, incidental, special or consequential, and whether in
-contract, tort or otherwise, even if told such loss was possible.
+If you make any written claim that the software infringes or
+contributes to infringement of any patent, your patent license
+for the software granted under these terms ends immediately. If
+your company makes such a claim, your patent license ends
+immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have
+violated any of these terms, or done anything with the software
+not covered by your licenses, your licenses can nonetheless
+continue if you come into full compliance with these terms,
+and take practical steps to correct past violations, within
+32 days of receiving notice.  Otherwise, all your licenses
+end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without
+any warranty or condition, and the licensor will not be liable
+to you for any damages arising out of these terms or the use
+or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these
+terms, and the **software** is the software the licensor makes
+available under these terms.
+
+**You** refers to the individual or entity agreeing to these
+terms.
+
+**Your company** is any legal entity, sole proprietorship,
+or other kind of organization that you work for, plus all
+organizations that have control over, are under the control of,
+or are under common control with that organization.  **Control**
+means ownership of substantially all the assets of an entity,
+or the power to direct its management and policies by vote,
+contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the
+software under these terms.
+
+**Use** means anything you do with the software requiring one
+of your licenses.

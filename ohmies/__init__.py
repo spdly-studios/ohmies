@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Shivaprasad V
-# SPDX-License-Identifier: LicenseRef-Ohmies-1.0
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """Ohmies: GPU-accelerated 1-4 layer PCB router with impedance control and SI analysis for KiCad 10."""
 

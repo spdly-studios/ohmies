@@ -80,7 +80,7 @@ GND and power zone generation for 1L–4L by inward polygon offset with perpendi
 
 ### 3.12 KiCad Integration
 - **IPC API plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`).
-- **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`). This adapter lives in `ohmies/kicad_swig.py`, which is the only file that imports `pcbnew` and is therefore licensed GPL-3.0-or-later rather than under the Ohmies Licence.
+- **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`). This adapter lives in `ohmies/kicad_swig.py`, which is the only file that imports `pcbnew` and is therefore licensed GPL-3.0-or-later rather than under the PolyForm Noncommercial License 1.0.0.
 - **Standalone CLI and GUI** (`python -m ohmies`): `place`, `route`, `jlc-audit`, `gpu-info`, `gui`, operating on `.kicad_pcb` files directly and verifying through `kicad-cli pcb drc`.
 - Live KiCad edits go through IPC `begin_commit` / `push_commit`, so one `Ctrl+Z` undoes a run.
 
@@ -116,8 +116,8 @@ Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `Stackup
 
 ## 8. Licence
 
-Ohmies is source-available, not open source. It is published so it can be read, run for personal non-commercial work, and changed privately. Commercial use, repurposing any part of it, and redistributing it or a changed version are not allowed, and public writing about it must credit Ohmies and Shivaprasad V. The full terms are in `LICENCE`.
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. It is published so it can be read, run, changed and shared for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor, Shivaprasad V. The full terms are in `LICENCE`.
 
-Every file is covered by the Ohmies Licence 1.0 (`SPDX-License-Identifier: LicenseRef-Ohmies-1.0`) except `ohmies/kicad_swig.py`, which imports `pcbnew`, the GPL-3.0-or-later KiCad Python module, and is licensed GPL-3.0-or-later (`SPDX-License-Identifier: GPL-3.0-or-later`).
+Every file is covered by the PolyForm Noncommercial License 1.0.0 (`SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`) except `ohmies/kicad_swig.py`, which imports `pcbnew`, the GPL-3.0-or-later KiCad Python module, and is licensed GPL-3.0-or-later (`SPDX-License-Identifier: GPL-3.0-or-later`).
 
-Contributions are licensed to Shivaprasad V so they can be relicensed, including commercially; `CONTRIBUTING.md` states the terms.
+Contributions are accepted under the same terms and licensed to Shivaprasad V so they can be relicensed, including commercially; `CONTRIBUTING.md` states the terms.
