@@ -1,4 +1,4 @@
-"""Legacy KiCad 10 SWIG ActionPlugin entrypoint for ViaPath."""
+"""Legacy KiCad 10 SWIG ActionPlugin entrypoint for Ohmies."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 try:
-    from viapath.kicad_swig import register_action_plugin
+    from ohmies.kicad_swig import register_action_plugin
     register_action_plugin()
 except Exception:
     # Safe when imported outside KiCad's pcbnew host process

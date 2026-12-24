@@ -1,6 +1,6 @@
 """Tests for PCB impedance calculators and inverse trace-width solvers."""
 
-from viapath.impedance import (
+from ohmies.impedance import (
     cpwg_z0,
     diff_microstrip_z0,
     diff_stripline_z0,
@@ -9,8 +9,8 @@ from viapath.impedance import (
     solve_trace_width,
     stripline_z0,
 )
-from viapath.models import TraceTopology
-from viapath.stackup import make_1layer_stackup, make_2layer_stackup, make_4layer_stackup
+from ohmies.models import TraceTopology
+from ohmies.stackup import make_1layer_stackup, make_2layer_stackup, make_4layer_stackup
 
 
 def test_microstrip_50ohm_solver():

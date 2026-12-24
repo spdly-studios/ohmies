@@ -1,4 +1,4 @@
-"""Install ViaPath as both a KiCad 10/11 IPC API plugin AND legacy SWIG ActionPlugin."""
+"""Install Ohmies as both a KiCad 10/11 IPC API plugin AND legacy SWIG ActionPlugin."""
 
 from __future__ import annotations
 
@@ -52,34 +52,37 @@ def _copy_tree(src: Path, dst: Path) -> None:
 
 def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> tuple[Path, Path | None]:
     base = kicad_user_dir or find_kicad_10_user_dir()
-    icon_path = PROJECT_ROOT / "resources" / "viapath_icon.png"
+    icon_path = PROJECT_ROOT / "resources" / "ohmies_icon.png"
     if not icon_path.exists():
         generate_icon(icon_path)
 
     # 1. Modern KiCad 10/11 IPC API plugin (single primary installation)
-    ipc_dst = base / "plugins" / "viapath"
+    ipc_dst = base / "plugins" / "ohmies"
     ipc_dst.mkdir(parents=True, exist_ok=True)
     for fname in ("plugin.json", "ipc_entry.py", "requirements.txt", "README.md"):
         src = PROJECT_ROOT / fname
         if src.exists():
             shutil.copy2(src, ipc_dst / fname)
-    _copy_tree(PROJECT_ROOT / "viapath", ipc_dst / "viapath")
+    _copy_tree(PROJECT_ROOT / "ohmies", ipc_dst / "ohmies")
     _copy_tree(PROJECT_ROOT / "resources", ipc_dst / "resources")
     if (PROJECT_ROOT / "docs").exists():
         _copy_tree(PROJECT_ROOT / "docs", ipc_dst / "docs")
 
-    # Remove duplicate legacy SWIG plugins unless explicitly requested
-    for old_name in ("viapath", "viapath_swig"):
+    # Remove any old ViaPath IPC / SWIG plugin folders so KiCad shows only one Ohmies entry
+    old_ipc = base / "plugins" / "viapath"
+    if old_ipc.exists():
+        shutil.rmtree(old_ipc)
+    for old_name in ("viapath", "viapath_swig", "ohmies", "ohmies_swig"):
         old_swig = base / "scripting" / "plugins" / old_name
         if old_swig.exists():
             shutil.rmtree(old_swig)
 
     swig_dst: Path | None = None
     if include_swig:
-        swig_dst = base / "scripting" / "plugins" / "viapath_swig"
+        swig_dst = base / "scripting" / "plugins" / "ohmies_swig"
         swig_dst.mkdir(parents=True, exist_ok=True)
         shutil.copy2(PROJECT_ROOT / "__init__.py", swig_dst / "__init__.py")
-        _copy_tree(PROJECT_ROOT / "viapath", swig_dst / "viapath")
+        _copy_tree(PROJECT_ROOT / "ohmies", swig_dst / "ohmies")
         _copy_tree(PROJECT_ROOT / "resources", swig_dst / "resources")
 
     return ipc_dst, swig_dst
@@ -88,6 +91,6 @@ def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> t
 if __name__ == "__main__":
     with_swig = "--with-swig" in sys.argv
     ipc, swig = install(include_swig=with_swig)
-    print(f"Installed ViaPath (IPC) -> {ipc}")
+    print(f"Installed Ohmies (IPC) -> {ipc}")
     if swig:
-        print(f"Installed ViaPath (SWIG) -> {swig}")
+        print(f"Installed Ohmies (SWIG) -> {swig}")

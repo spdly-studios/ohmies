@@ -6,4 +6,6 @@ dist/
 build/
 *.drc.json
 *.viapath_drc.*
+*.ohmies_drc.*
+~*.lck
 render_previews.py

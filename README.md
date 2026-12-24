@@ -1,53 +1,189 @@
-# ViaPath — GPU-Accelerated PCB Router for KiCad 10
+# Ohmies — Resistance is Futile
 
-ViaPath is a Python plugin and standalone tool for **KiCad 10.0** (future-proof for KiCad 11) that routes **1-layer to 4-layer** PCBs using hardware **GPU compute shaders (WGSL / Vulkan / D3D12 via `wgpu`)**, with built-in:
+> Open-source, GPU-accelerated PCB auto-placement, 1–4 layer routing, silkscreen, SI/PI, and DFM studio for **KiCad 10**
 
-- **Impedance Control & Matching**: Hammerstad–Jensen microstrip, Wadell/IPC-2141 stripline, exact elliptic-integral **CPWG** (for 1L/2L boards), and edge-coupled differential pairs (50Ω SE, 75Ω SE, 90Ω USB diff, 100Ω diff).
-- **IPC-2221 Power vs. Signal Sizing**: Automatically classifies power rails (`VIN`, `5V`, `3V3`, `VCC`, `VDD`, `GND`), differential pairs, clocks/RF, and standard signals — never using a single width for all nets.
-- **Lowest Trace Length & Vias**: MST multi-pin decomposition, GPU-accelerated multi-layer 8-direction wave propagation, negotiated-congestion rip-up/reroute, line-of-sight smoothing, collinear merging, and strict 0-via enforcement in 1-layer mode.
-- **Signal Integrity (SI) Analysis**: Impedance error %, diff/group skew (`mm` & `ps`), 3W crosstalk parallel-run detection, return-path continuity, via discontinuity estimates, power IR drop, SI health score (0–100), and Markdown/JSON export.
-- **Dual KiCad 10 Integration**:
-  - Modern **IPC API plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`) — future-proof for KiCad 11.
-  - Legacy **SWIG ActionPlugin** (`__init__.py` + `pcbnew`) — works inside KiCad 10 immediately.
-  - **Standalone CLI & GUI** (`python -m viapath`).
+Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and via standalone CLI/GUI): **circuit-aware placement, universal GPU/CPU routing, copper pouring, collision-free silkscreen, controlled impedance, signal/power integrity analysis, IPC standards audits, and JLCPCB / PCBWay / Custom DFM configs**.
 
-## Quick Start
+---
 
-### 1. Check GPU Acceleration
-```powershell
-& "D:\Programs\Kicad\bin\python.exe" -m viapath gpu-info --size 256 --layers 2
+## Documentation
+
+| Document | Contents |
+| :--- | :--- |
+| [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) | Installation (Windows/Linux/macOS), CLI reference, design config sets, universal GPU/CPU fallback chain, architecture, and troubleshooting |
+| [docs/labels.html](docs/labels.html) | Interactive web Net Labels Reference (for GitHub Pages / HTTP preview) |
+| [docs/net-labels.html](docs/net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
+| [docs/index.html](docs/index.html) | Project website (deploy via GitHub Pages from `main` / `/docs`) |
+| [SPEC.md](SPEC.md) | Product & technical specification |
+
+---
+
+## Key Capabilities
+
+### 1. Circuit-Aware Auto-Placement (`ohmies/placer.py`)
+- **True `Edge.Cuts` polygon containment**: Handles rectangles, chained segments, arcs, circles, and chamfered/L-shaped polygons so every unlocked footprint stays strictly inside your configured edge margin.
+- **Exact asymmetric courtyards**: Uses real KiCad `F.CrtYd` / `B.CrtYd` bounds to prevent overlapping courtyards and merged drill holes.
+- **Functional floorplanning**: Netlist-driven edge connectors, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), 1-to-1 decoupling caps, crystals/load caps, and deterministic simulated-annealing polish.
+- **Rigid keepout synchronization**: Footprint-embedded keepout polygons (e.g., ESP32 RF antenna zones) move and rotate rigidly with their parent footprint during placement, preview, routing, pouring, and silkscreen.
+
+### 2. Universal GPU + CPU 1–4 Layer Router (`ohmies/router.py`, `ohmies/gpu_backend.py`)
+- **Hardware fallback chain** (no vendor lock-in):
+  1. **WebGPU / WGSL (`wgpu`)** — tries every discovered hardware adapter in priority order: Discrete GPUs (NVIDIA, AMD, Intel Arc) via Vulkan / Metal / D3D12 → Integrated GPUs (Intel, AMD, Apple Silicon) → OpenGL / GLES.
+  2. **CUDA (`cupy`)** — optional fallback if installed and no WebGPU adapter initializes.
+  3. **Vectorized NumPy CPU fallback** — guaranteed universal on Windows, Linux, and macOS (x86/ARM) with zero GPU drivers required.
+- **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes, H/V discipline protecting inner planes on 3L–4L, and strict **0-via enforcement in 1L mode**.
+- **Clean 45° geometry**: Bend-aware backtracking, full-span octilinear shortcutting, iterative double-turn collapse, chamfering, and collinear merging.
+
+### 3. Design Config Sets (`ohmies/fab_presets.py`, `ohmies/jlcpcb.py`)
+Select presets directly from the **CONFIG SET** dropdown on the **Board** tab without silently overwriting manual edits:
+
+| Family | Presets | Key Defaults |
+| :--- | :--- | :--- |
+| **Custom** | `Custom (0.30mm Sig / 0.50mm Pwr)` (default) | `0.30 mm` signal · `0.50 mm` power · `0.20 mm` clearance · `2.00 mm` edge — live-editable and saved via **Save as Custom** (`~/.ohmies_custom_config.json`) |
+| **Adaptive** | `Adaptive Auto (Smart IPC + DFM)` | Auto-tunes widths, clearance, via cost, and density from board profile |
+| **JLCPCB Set** | `1L_STD_1OZ`, `2L_STD_1OZ`, `2L_STD_2OZ`, `2L_THIN_08`, `4L_7628_1OZ`, `4L_3313_1OZ`, `4L_1080_1OZ`, `4L_7628_2OZ` | Zero-fee standard tolerances, controlled-impedance stackups, and `0–100` cost-tier auditor (`Standard ($2 Promo)`, `Standard`, `Extra Fee`, `CAM Fail`) |
+| **PCBWay Set** | `PCBW_2L_1OZ` (6/6 mil), `PCBW_2L_2OZ` (2 oz), `PCBW_2L_ADV` (4/4 mil), `PCBW_4L_STD` | Real PCBWay trace/space, via, and stackup limits |
+
+### 4. Copper Pour, Keepouts & Silkscreen
+- **Copper pours** (`ohmies/copper_pour.py`): Perpendicular miter-clamped inward polygon offsets for 1L–4L GND/power zones matching your configured edge margin and auto-refilled in KiCad.
+- **Silkscreen placement** (`ohmies/silkscreen.py`):
+  - Separate `F.SilkS` and `B.SilkS` collision sets (only THT/NPTH holes, vias, and component-forbidding keepouts block both sides).
+  - Glyph-aware stroke widths + `0.25 mm` pad clearance + hard zero-under-body enforcement (never hides `J1` under soldered `R1`).
+  - Soft copper-only keepout penalty and soft top-track nudge so labels stay tightly paired to their own component.
+  - Constrained-first ordering, owner-clarity scoring, font stepping (`1.0 → 0.85 → 0.80 mm`), and Pass-2 blocker swap/relaxation.
+  - Matches KiCad scale accurately in preview (including rotated `90°` labels).
+
+### 5. Impedance, SI/PI & IPC Standards
+- **Net classification** (`ohmies/net_classifier.py`, `ohmies/label_spec.json`): 17 semantic net classes feeding 13 engineering wire profiles.
+- **Impedance solvers** (`ohmies/impedance.py`): Microstrip, stripline, elliptic-integral CPWG, and edge-coupled differential pairs (`50 Ω`, `75 Ω`, `90 Ω`, `100 Ω`, `120 Ω`).
+- **SI/PI analyzer** (`ohmies/si_analyzer.py`) & **IPC standards engine** (`ohmies/standards_engine.py`): Aligned plain-text reports, Markdown/JSON exports, IPC-2221B voltage clearance, IPC-2152 thermal derating, IPC-2141 Z0 tolerance, IPC-6012 corner geometry, IPC-7351B courtyards, loop inductance estimates, and one-click `kicad-cli` DRC.
+
+### 6. Dark Studio UI (`ohmies/ui/`)
+- **Ohmies Palette**: Void `#0B0B0B`, Panel `#151820`, Cream `#F5EDE3`, Copper `#FF7A00` — with green for success/`PASS`, red for errors/`FAIL`, and blue/cyan for layer visualization.
+- **4-tab layout**: `Board` · `Rules` · `Design Data` · `Audit & Reports`.
+- **Two-row Full Flow widget**: Clickable stage cards (`01 PLACE`, `02 ROUTE`, `03 POUR`, `04 SILK`) above the Copper `EXECUTE FULL FLOW` button.
+- **Readable reports**: Color-coded rich-text rendering matching `Signal Integrity` and `Standards · DRC`.
+- **Transparent Omega logo** integrated cleanly in the header and toolbar icon (`resources/ohmies_icon.png`).
+- **Shortcuts**: `F` fit · `P` auto-place · `R` auto-route · `G` toggle ratsnest · `C` toggle courtyards.
+
+---
+
+## Verified Performance Snapshot
+
+Measured on a workstation with `NVIDIA GeForce RTX 5060` (results vary by hardware and board density):
+
+| Benchmark | Backend | Result |
+| :--- | :--- | :--- |
+| `256×256×4` distance field (`261,632` cells) | WGPU (Vulkan) | `6.29–6.69 ms` · `39,176–41,660 cells/ms` |
+| `256×256×4` distance field (`261,632` cells) | CPU (NumPy) | `513.59 ms` · `510 cells/ms` |
+| `simple_1layer` (2L, `2.0 mm` edge) | WGPU (Vulkan) | `12/12` (100%) · `114.5 mm` · `2` vias · `7/7` silk · `385.4 ms` |
+| `complex_1layer` (2L, `2.0 mm` edge) | WGPU (Vulkan) | `37/37` (100%) · `422.7 mm` · `10` vias · `20/20` silk · `1,195.7 ms` |
+
+---
+
+## Quick Start (Generic Paths)
+
+Set `<KICAD_PYTHON>` to the Python interpreter bundled with your KiCad 10 installation (or any Python 3.11+ environment with `requirements.txt` installed):
+
+- **Windows (typical):** `%PROGRAMFILES%\KiCad\10.0\bin\python.exe` (or `<KICAD_INSTALL_DIR>\bin\python.exe`)
+- **Linux:** `python3`
+- **macOS:** `/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3`
+
+### 1. Install the KiCad 10/11 Plugin (IPC API)
+
+```bash
+cd <REPO_DIR>
+<KICAD_PYTHON> install_plugin.py
 ```
 
-### 2. Install into KiCad 10.0 (Both IPC + SWIG)
-```powershell
-& "D:\Programs\Kicad\bin\python.exe" install_plugin.py
-```
-Then open KiCad 10 PCB Editor:
-- **Preferences → Plugins → Enable KiCad API** (already enabled on this system)
-- Launch **ViaPath GPU Router** from the PCB Editor toolbar or **Tools → External Plugins**.
+This installs Ohmies to `<KICAD_USER_DIR>/plugins/ohmies` and removes any legacy `viapath` / `viapath_swig` plugin folders so KiCad lists only one **Ohmies** entry.
 
-### 3. Route a `.kicad_pcb` from CLI
-```powershell
-& "D:\Programs\Kicad\bin\python.exe" -m viapath route path\to\board.kicad_pcb -o routed.kicad_pcb
+In KiCad 10 PCB Editor:
+1. Enable **Preferences → Plugins → Enable KiCad API**.
+2. Restart KiCad if already open.
+3. Click the **Ohmies** toolbar icon (or **Tools → External Plugins → Ohmies**).
+
+*(Optional legacy SWIG ActionPlugin: `<KICAD_PYTHON> install_plugin.py --with-swig`.)*
+
+### 2. CLI Commands
+
+```bash
+# Check GPU/CUDA/CPU fallback chain and run benchmark
+<KICAD_PYTHON> -m ohmies gpu-info --size 256 --layers 4
+
+# Auto-place footprints inside Edge.Cuts
+<KICAD_PYTHON> -m ohmies place <PCB_FILE> -o <OUTPUT_PCB>
+
+# Route a 1L-4L board and emit .si.md / .si.json reports
+<KICAD_PYTHON> -m ohmies route <PCB_FILE> -o <OUTPUT_PCB> --layers 2
+
+# Run JLCPCB DFM & cost-tier audit
+<KICAD_PYTHON> -m ohmies jlc-audit <PCB_FILE> --layers 2
+
+# Launch interactive Ohmies GUI directly on a board file
+<KICAD_PYTHON> -m ohmies gui <PCB_FILE>
 ```
 
-### 4. Launch Interactive wxPython GUI Standalone
-```powershell
-& "D:\Programs\Kicad\bin\python.exe" -m viapath gui path\to\board.kicad_pcb
+### 3. Run the Test Suite
+
+```bash
+<KICAD_PYTHON> -m pytest -v
 ```
 
-### 5. Run Full Test Suite (Including KiCad 10 DRC)
-```powershell
-& "D:\Programs\Kicad\bin\python.exe" -m pytest -v
+Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, keepout rigid transforms, GPU/CPU parity, impedance solvers, JLCPCB/PCBWay/Custom config sets, single-bend & border-margin routing, silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC checks.
+
+---
+
+## Project Structure
+
+```text
+<REPO_DIR>/
+├── ipc_entry.py                 # KiCad 10/11 IPC API plugin entrypoint
+├── __init__.py                  # Legacy SWIG ActionPlugin entrypoint
+├── plugin.json                  # KiCad IPC plugin manifest (com.ohmies.router)
+├── install_plugin.py            # Installs plugins/ohmies and cleans legacy viapath
+├── pyproject.toml               # Package metadata & ohmies CLI entrypoint
+├── requirements.txt             # Runtime dependencies
+├── SPEC.md                      # Product & technical specification
+├── resources/ohmies_icon.png    # Transparent segmented Omega logo
+├── docs/
+│   ├── index.html               # GitHub Pages landing website
+│   ├── labels.html              # Interactive web Net Labels Reference
+│   ├── net-labels.html          # Offline Net Labels Guide for KiCad plugin
+│   ├── styles.css               # Website stylesheet
+│   ├── app.js                   # Website interactions & GSAP choreography
+│   ├── DOCUMENTATION.md         # Full install, CLI, presets & architecture docs
+│   └── assets/                  # Transparent logo, screenshots & label_spec.json
+├── ohmies/
+│   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui)
+│   ├── models.py                # Decoupled BoardModel, Pad, Footprint, Track, Via
+│   ├── placer.py                # Auto-placer, Edge.Cuts legalizer & keepout sync
+│   ├── router.py                # 1-4L router, border escape & bend smoothing
+│   ├── router_accel.py          # Vectorized rasterizer & parallel EDT helpers
+│   ├── gpu_backend.py           # Universal WebGPU -> CUDA -> NumPy fallback engine
+│   ├── fab_presets.py           # Custom 0.3/0.5, Adaptive, JLCPCB & PCBWay sets
+│   ├── jlcpcb.py                # JLCPCB profiles, rule optimizer & cost auditor
+│   ├── stackup.py               # 1L-4L FR-4 & controlled-impedance stackups
+│   ├── net_classifier.py        # Semantic + topology net classification
+│   ├── design_rules_db.py       # 13 wire profiles & routing strategy modes
+│   ├── impedance.py             # Microstrip, stripline, CPWG & diff solvers
+│   ├── power.py                 # IPC-2221 trace sizing & DC IR drop calculator
+│   ├── copper_pour.py           # Polygon-inset GND/power pour generator
+│   ├── silkscreen.py            # Per-side silkscreen engine + Pass-2 relaxation
+│   ├── si_analyzer.py           # SI/PI analyzer + text/Markdown/JSON export
+│   ├── standards_engine.py      # IPC-2221B / 2152 / 2141 / 6012 / 7351B audit
+│   ├── adaptive_advisor.py      # Density/congestion profiler & rule adapter
+│   ├── kicad_ipc.py             # KiCad 10/11 IPC API adapter (kipy)
+│   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew)
+│   ├── kicad_sexpr.py           # Headless .kicad_pcb S-expression reader/writer
+│   ├── label_spec.json          # 17-class net-label specification (schema v2)
+│   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
+├── test_boards/                 # Synthetic verification boards
+└── tests/                       # 35 pytest tests
 ```
 
-## Architecture
-- `viapath/gpu_backend.py` — WGSL compute shaders (`_WAVE_RELAX_WGSL`, `_COST_FIELD_WGSL`) running on discrete GPUs (verified on NVIDIA GeForce RTX 5060) with NumPy CPU fallback.
-- `viapath/router.py` — Multi-layer 1–4L negotiated-congestion router, MST ordering, dynamic per-net clearance masks, smoothing, and length-matching meanders.
-- `viapath/impedance.py` — Microstrip, stripline, CPWG, and differential pair impedance solvers.
-- `viapath/power.py` — IPC-2221 trace width & DC IR drop calculator.
-- `viapath/si_analyzer.py` — Signal & power integrity analyzer + Markdown/JSON report generators.
-- `viapath/kicad_ipc.py` — KiCad 10/11 IPC API (`kipy`) adapter.
-- `viapath/kicad_swig.py` — Legacy KiCad 10 SWIG (`pcbnew`) ActionPlugin adapter.
-- `viapath/kicad_sexpr.py` — Headless `.kicad_pcb` reader/writer.
-- `viapath/ui/` — Interactive wxPython dialog and zoomable 2D PCB preview canvas.
+---
+
+## License
+
+MIT — see [pyproject.toml](pyproject.toml).

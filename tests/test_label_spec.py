@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from viapath.design_rules_db import WIRE_PROFILES
-from viapath.generate_label_guide import generate_html, load_label_spec
+from ohmies.design_rules_db import WIRE_PROFILES
+from ohmies.generate_label_guide import generate_html, load_label_spec
 
 
 def test_label_spec_valid_and_html_generated(tmp_path: Path):
@@ -20,7 +20,7 @@ def test_label_spec_valid_and_html_generated(tmp_path: Path):
 
     out = generate_html(out_path=tmp_path / "net-labels.html")
     html = out.read_text(encoding="utf-8")
-    assert "ViaPath Net Labels" in html
+    assert "Ohmies Net Labels" in html
     assert "USB_D+" in html
     assert "RF_50R" in html
     assert "I2C_SDA" in html

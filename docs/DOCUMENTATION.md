@@ -1,0 +1,168 @@
+# Ohmies Documentation
+
+Complete reference for installing, configuring, running, and extending **Ohmies** (KiCad 10/11 IPC plugin, standalone GUI, and headless CLI).
+
+All commands use generic placeholders:
+- `<REPO_DIR>` — path to your cloned Ohmies repository
+- `<KICAD_PYTHON>` — Python interpreter bundled with KiCad 10 (or a Python 3.11+ venv with `requirements.txt`)
+- `<KICAD_USER_DIR>` — KiCad 10 user directory (contains `plugins/`)
+- `<PCB_FILE>` — input `.kicad_pcb` path
+- `<OUTPUT_PCB>` — output `.kicad_pcb` path
+
+---
+
+## 1. Installation
+
+### Typical Paths by OS
+
+| OS | `<KICAD_PYTHON>` | `<KICAD_USER_DIR>` |
+| :--- | :--- | :--- |
+| Windows | `<KICAD_INSTALL_DIR>\bin\python.exe` | `%USERPROFILE%\Documents\KiCad\10.0` (or `%USERPROFILE%\OneDrive\Documents\KiCad\10.0`) |
+| Linux | `python3` | `~/.local/share/kicad/10.0` |
+| macOS | `/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3` | `~/Documents/KiCad/10.0` |
+
+### Install Dependencies (if using a standalone Python venv)
+
+```bash
+cd <REPO_DIR>
+<KICAD_PYTHON> -m pip install -r requirements.txt
+```
+
+Optional accelerators/tooling:
+- `pytest>=8.0` for running the test suite
+- `cupy-cuda13x>=13.0` (or matching CUDA version) for optional CUDA fallback when WebGPU is unavailable
+
+### Install into KiCad 10 / 11
+
+```bash
+cd <REPO_DIR>
+<KICAD_PYTHON> install_plugin.py
+```
+
+What `install_plugin.py` does:
+1. Installs the IPC API plugin into `<KICAD_USER_DIR>/plugins/ohmies`.
+2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `docs/`.
+3. Removes legacy plugin directories (`plugins/viapath`, `scripting/plugins/viapath`, `scripting/plugins/viapath_swig`, `scripting/plugins/ohmies`, `scripting/plugins/ohmies_swig`) so KiCad shows a single **Ohmies** entry.
+
+Enable in KiCad 10:
+1. **Preferences → Plugins → Enable KiCad API**
+2. Restart KiCad PCB Editor
+3. Launch **Ohmies** from the toolbar or **Tools → External Plugins → Ohmies**
+
+### Uninstall
+
+Remove `<KICAD_USER_DIR>/plugins/ohmies` (and `<KICAD_USER_DIR>/scripting/plugins/ohmies_swig` if you installed with `--with-swig`).
+
+---
+
+## 2. Universal GPU & CPU Fallback Chain
+
+`ohmies/gpu_backend.py` picks the fastest working compute backend automatically:
+
+1. **WebGPU / WGSL (`wgpu`)** — enumerates all adapters and attempts each hardware adapter in score order:
+   - Discrete GPU (NVIDIA, AMD, Intel Arc)
+   - Integrated GPU (Intel Iris/UHD, AMD Radeon iGPU, Apple Silicon)
+   - Preferred API order: Vulkan → Metal → D3D12 → OpenGL/GLES
+2. **CUDA (`cupy`)** — tried automatically if installed and no WebGPU adapter initializes.
+3. **NumPy CPU (vectorized)** — always available on x86/ARM across Windows, Linux, and macOS with no GPU drivers required.
+
+Inspect your machine's selected backend and full fallback chain:
+
+```bash
+<KICAD_PYTHON> -m ohmies gpu-info --size 256 --layers 4
+```
+
+To force CPU mode on a routing run, pass `--cpu` to `ohmies route`.
+
+---
+
+## 3. Design Config Sets & Adaptive Rules
+
+Presets live in `ohmies/fab_presets.py` and are selectable from **CONFIG SET** on the **Board** tab:
+
+- **Custom (`CUSTOM_03_05`)** — default baseline (`0.30 mm` signal, `0.50 mm` power, `0.20 mm` clearance, `2.00 mm` edge margin). Edit steppers on the **Board** or **Rules** tab and click **Save as Custom** to persist to `~/.ohmies_custom_config.json`.
+- **Adaptive (`ADAPTIVE_AUTO`)** — dynamically adapts widths, clearances, via cost, and routing grid from pad density, voltage, current, and layer count.
+- **JLCPCB Set (`JLC_*`)** — 8 profiles across 1L, 2L (1 oz / 2 oz / 0.8 mm thin), and 4L (`7628`, `3313`, `1080`, `7628 2 oz`). Includes `0–100` DFM scoring and cost-tier classification.
+- **PCBWay Set (`PCBW_*`)** — `PCBW_2L_1OZ` (6/6 mil), `PCBW_2L_2OZ` (2 oz), `PCBW_2L_ADV` (4/4 mil fine pitch), and `PCBW_4L_STD` (4-layer).
+
+Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Width**, and **Edge Margin** are preserved during Auto-Place, Auto-Route, and Full Flow (no silent resets).
+
+---
+
+## 4. CLI Reference
+
+```bash
+# GPU/CPU backend check & benchmark
+<KICAD_PYTHON> -m ohmies gpu-info --size 256 --layers 4
+
+# Auto-place inside Edge.Cuts (keeps owned keepouts synced with rotated footprints)
+<KICAD_PYTHON> -m ohmies place <PCB_FILE> -o <OUTPUT_PCB>
+
+# Route a 1L-4L board and generate SI Markdown + JSON reports
+<KICAD_PYTHON> -m ohmies route <PCB_FILE> -o <OUTPUT_PCB> --layers 2
+
+# Audit against JLCPCB capabilities and cost tiers
+<KICAD_PYTHON> -m ohmies jlc-audit <PCB_FILE> --layers 2
+
+# Launch interactive GUI on any .kicad_pcb file
+<KICAD_PYTHON> -m ohmies gui <PCB_FILE>
+```
+
+### `route` Flags
+
+| Flag | Purpose |
+| :--- | :--- |
+| `--layers {1,2,3,4}` | Override copper layer count |
+| `--er <FLOAT>` | Dielectric constant override |
+| `--copper-oz <FLOAT>` | Outer copper weight (oz) |
+| `--grid <MM>` | Routing grid step (mm) |
+| `--iterations <N>` | Max rip-up & reroute iterations |
+| `--clearance <MM>` | Minimum copper-to-copper clearance |
+| `--signal-width <MM>` | Default signal trace width |
+| `--power-width <MM>` | Default power trace width |
+| `--temp-rise <C>` | IPC-2221 target temperature rise (°C) |
+| `--via-cost <FLOAT>` | Cost penalty for via transitions |
+| `--no-match` | Disable diff/bus length matching meanders |
+| `--cpu` | Force vectorized NumPy CPU fallback |
+
+---
+
+## 5. Architecture Overview
+
+```text
+KiCad 10 IPC (kipy)  ─┐
+Legacy SWIG (pcbnew) ─┼─> BoardModel (ohmies/models.py)
+Headless S-expr      ─┘         │
+                                ├─> Auto-Placer (ohmies/placer.py) + Keepout rigid sync
+                                ├─> Net Classifier (ohmies/net_classifier.py) + Config Sets
+                                ├─> 1-4L Router (ohmies/router.py) + GPU/CPU Backend
+                                ├─> Copper Pour (ohmies/copper_pour.py)
+                                ├─> Silkscreen Engine (ohmies/silkscreen.py)
+                                ├─> Impedance / SI / PI (impedance.py, si_analyzer.py)
+                                └─> Standards & DFM (standards_engine.py, jlcpcb.py)
+```
+
+All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) use IPC `begin_commit` / `push_commit` so edits are cleanly undoable with `Ctrl+Z`.
+
+---
+
+## 6. GitHub Pages Website
+
+Static site files live in `<REPO_DIR>/docs/`:
+- `index.html` — main landing page (no build step required)
+- `labels.html` — interactive web Net Labels Reference backed by `assets/label_spec.json`
+- `net-labels.html` — offline plugin guide (separate from the website's `labels.html`)
+
+To publish:
+1. Commit and push `docs/`, `docs/CNAME`, `docs/.nojekyll`, and `.github/workflows/pages.yml` to `main`.
+2. In GitHub **Settings → Pages**, choose **GitHub Actions** (or **Deploy from a branch → `main` / `/docs`**) and verify custom domain `ohmies.spdly.ro.to`.
+
+---
+
+## 7. Troubleshooting
+
+- **Old `ViaPath` plugin still visible in KiCad**: Re-run `<KICAD_PYTHON> install_plugin.py` and restart KiCad. Check `<KICAD_USER_DIR>/plugins` and `<KICAD_USER_DIR>/scripting/plugins` contain only `ohmies`.
+- **No GPU detected**: Run `<KICAD_PYTHON> -m ohmies gpu-info` to inspect `fallback_chain`. Ohmies automatically runs on NumPy CPU when Vulkan/Metal/D3D12/OpenGL/CUDA are unavailable.
+- **`kicad-cli` DRC unavailable**: Ensure KiCad's `bin` directory is on your system `PATH`.
+- **Silkscreen labels missing or close on dense boards**: Lower **Edge Margin (mm)** on the **Board** tab (default `2.00 mm`) and re-run step `04 SILK`.
+- **Keepouts look offset after placement**: Ensure you are running the latest `ohmies` install (`ohmies/placer.py` rigidly syncs `owner_ref` keepout polygons with moved/rotated footprints).

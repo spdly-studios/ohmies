@@ -1,4 +1,4 @@
-# ViaPath — Product & Technical Specification (v1.0)
+# Ohmies — Product & Technical Specification (v1.0)
 
 ## 1. Who It Is For
 Hardware engineers, PCB designers, and KiCad 10.0 users who want fast, GPU-accelerated autorouting with built-in impedance control, power/signal trace width sizing, minimum trace length & via count, and signal integrity (SI) verification—without leaving KiCad or switching to external proprietary routers.
@@ -11,7 +11,7 @@ Take an unrouted or partially routed **1-layer to 4-layer KiCad 10.0 PCB**, auto
 - **GPU Acceleration**:
   - Primary GPU backend: **WebGPU / WGSL compute shaders** (`wgpu`) executing directly on the user's GPU (verified on NVIDIA GeForce RTX 5060 via Vulkan/DX12), with zero CUDA toolkit installation required.
   - Optional CUDA acceleration auto-detect (`cupy` if installed).
-  - Automatic vectorized NumPy/SciPy CPU fallback so ViaPath works on every machine.
+  - Automatic vectorized NumPy/SciPy CPU fallback so Ohmies works on every machine.
   - GPU-accelerated kernels: parallel clearance/keepout dilation, crosstalk/proximity cost fields, and parallel multi-layer 8-direction (octilinear 45°/90°) wave-propagation distance relaxation.
 - **Impedance Control & Matching**:
   - Solvers for **Microstrip**, **Embedded/Symmetric Stripline**, **Coplanar Waveguide with Ground (CPWG)** (ideal for 1-layer/2-layer impedance routing), and **Edge-Coupled Differential** microstrip/stripline/CPWG.
@@ -36,7 +36,7 @@ Take an unrouted or partially routed **1-layer to 4-layer KiCad 10.0 PCB**, auto
 - **Dual KiCad 10 Integration (Future-Proof for KiCad 11)**:
   - **IPC API Plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`).
   - **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`).
-  - **Standalone CLI & GUI** (`python -m viapath`) operating directly on `.kicad_pcb` files and verifying via `kicad-cli pcb drc`.
+  - **Standalone CLI & GUI** (`python -m ohmies`) operating directly on `.kicad_pcb` files and verifying via `kicad-cli pcb drc`.
 
 ## 4. Screens (Interactive wxPython Dialog)
 1. **Stackup & Hardware**: GPU backend indicator & benchmark, layer count (1–4), stackup preset (JLCPCB 1L/2L/4L FR-4, custom), dielectric `Er`/`H`, copper weight, grid resolution, routing effort/rip-up iterations, via rules.
@@ -46,7 +46,7 @@ Take an unrouted or partially routed **1-layer to 4-layer KiCad 10.0 PCB**, auto
 5. **Bottom Action Bar**: `Auto-Classify`, `Route Now`, `Re-Analyze SI`, `Run KiCad DRC`, `Apply to KiCad / Save`, and `Close`.
 
 ## 5. Data Model
-- Pure Python dataclasses in `viapath/models.py`: `BoardModel`, `Stackup`, `StackupLayer`, `Pad`, `Track`, `Via`, `Net`, `NetRule`, `Zone`, `RoutingResult`, `SIReport`.
+- Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `StackupLayer`, `Pad`, `Track`, `Via`, `Net`, `NetRule`, `Zone`, `RoutingResult`, `SIReport`.
 - Serialization to/from:
   - KiCad `.kicad_pcb` S-expressions (standalone headless mode)
   - KiCad 10 IPC API (`kipy.board_types`)

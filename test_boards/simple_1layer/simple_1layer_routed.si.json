@@ -6,9 +6,9 @@
   "summary": {
     "si_score": 95,
     "total_nets": 5,
-    "total_length_mm": 124.23,
+    "total_length_mm": 124.73,
     "total_vias": 0,
-    "max_ir_drop_mv": 74.94,
+    "max_ir_drop_mv": 75.53,
     "max_parallel_crosstalk_mm": 8.7,
     "max_diff_skew_mm": 0.0,
     "warning_count": 1,
@@ -41,7 +41,7 @@
     "GND": {
       "net_name": "GND",
       "role": "ground",
-      "length_mm": 63.43,
+      "length_mm": 63.937,
       "width_mm": 0.5,
       "via_count": 0,
       "layer_list": [
@@ -50,9 +50,9 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 349.15,
-      "dc_resistance_ohm": 0.0624,
-      "ir_drop_mv": 74.94,
+      "delay_ps": 351.94,
+      "dc_resistance_ohm": 0.0629,
+      "ir_drop_mv": 75.53,
       "current_density_a_mm2": 68.97,
       "max_parallel_crosstalk_mm": 8.7,
       "min_neighbor_gap_mm": 0.875,

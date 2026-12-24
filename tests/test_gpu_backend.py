@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from viapath.gpu_backend import ComputeBackend
+from ohmies.gpu_backend import ComputeBackend
 
 
 def test_gpu_matches_cpu_distance_field():

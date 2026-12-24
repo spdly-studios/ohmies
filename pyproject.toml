@@ -3,7 +3,7 @@ requires = ["setuptools>=65.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "viapath"
+name = "ohmies"
 version = "1.0.0"
 description = "GPU-accelerated 1-4 layer PCB routing tool with impedance control, power/signal sizing, and signal integrity analysis for KiCad 10"
 readme = "README.md"
@@ -21,8 +21,8 @@ dev = ["pytest>=8.0"]
 cuda = ["cupy-cuda13x>=13.0"]
 
 [project.scripts]
-viapath = "viapath.__main__:main"
+ohmies = "ohmies.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["viapath*"]
+include = ["ohmies*"]

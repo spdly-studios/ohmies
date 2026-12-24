@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from viapath.copper_pour import generate_copper_pours, point_in_polygon
-from viapath.kicad_sexpr import load_kicad_pcb, save_copper_pours_kicad_pcb
-from viapath.models import BoardModel, DesignRules, Footprint, KeepoutZone, Pad
-from viapath.net_classifier import classify_nets
-from viapath.placer import auto_place_board
-from viapath.router import ViaPathRouter
-from viapath.stackup import stackup_for_layers
+from ohmies.copper_pour import generate_copper_pours, point_in_polygon
+from ohmies.kicad_sexpr import load_kicad_pcb, save_copper_pours_kicad_pcb
+from ohmies.models import BoardModel, DesignRules, Footprint, KeepoutZone, Pad
+from ohmies.net_classifier import classify_nets
+from ohmies.placer import auto_place_board
+from ohmies.router import OhmiesRouter
+from ohmies.stackup import stackup_for_layers
 
 
 def test_router_respects_keepout_zone():
@@ -37,7 +37,7 @@ def test_router_respects_keepout_zone():
     st = stackup_for_layers(2)
     rules = DesignRules(grid_step_mm=0.25)
     classify_nets(b, st, rules)
-    tracks, vias, stats = ViaPathRouter(b, st, rules).route()
+    tracks, vias, stats = OhmiesRouter(b, st, rules).route()
 
     assert stats.routed_connections == 1
     # Verify NO segment midpoint or endpoint enters the keepout polygon!

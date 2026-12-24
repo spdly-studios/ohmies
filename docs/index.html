@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ohmies — Resistance is Futile | Open-Source PCB Automation for KiCad 10</title>
+  <meta name="description" content="Ohmies is an open-source, GPU-accelerated PCB auto-placement, routing, copper pour, silkscreen, impedance, SI/PI, IPC standards, and JLCPCB/PCBWay DFM suite for KiCad 10.">
+  <link rel="canonical" href="https://ohmies.spdly.ro.to/">
+  <meta property="og:title" content="Ohmies — Resistance is Futile">
+  <meta property="og:description" content="Stop playing connect the dots. Open-source GPU-accelerated PCB automation for KiCad 10.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ohmies.spdly.ro.to/">
+  <meta property="og:image" content="https://ohmies.spdly.ro.to/assets/app-board.png">
+  <link rel="icon" type="image/png" href="assets/ohmies-logo.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <!-- Fixed Nav -->
+  <header class="site-nav" aria-label="Primary navigation">
+    <a class="nav-brand" href="#hero">
+      <img src="assets/ohmies-logo.png" alt="Ohmies logo" width="32" height="32">
+      <span>
+        <span class="nav-brand-name">OHMIES</span>
+        <span class="nav-brand-tag">RESISTANCE IS FUTILE</span>
+      </span>
+    </a>
+
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#problem">Problem</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#performance">Performance</a>
+      <a href="#software">Software</a>
+      <a href="#open-source">Open Source</a>
+      <a href="labels.html">Net Labels</a>
+    </nav>
+
+    <a class="btn btn--primary nav-cta" href="#open-source">Install</a>
+  </header>
+
+  <main id="main">
+    <!-- 01 — HERO -->
+    <section id="hero" class="hero">
+      <div class="hero-bg-grid" aria-hidden="true"></div>
+
+      <svg class="hero-traces" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path class="hero-trace" d="M-20 190 H240 L310 260 H540 L600 320 H890" stroke="#FF7A00" stroke-width="2.5" opacity="0.5"/>
+          <path class="hero-trace" d="M-20 710 H180 L260 630 H470 L530 690 H920 L1020 590 H1480" stroke="#38BDF8" stroke-width="2" opacity="0.35"/>
+          <path class="hero-trace" d="M1480 790 H1120 L1030 700 H680" stroke="#34D399" stroke-width="2" opacity="0.3"/>
+        </g>
+        <g fill="#0B0B0B" stroke-width="2.5">
+          <circle cx="540" cy="320" r="6" stroke="#FF7A00"/>
+          <circle cx="1020" cy="590" r="6" stroke="#38BDF8"/>
+          <circle cx="1030" cy="700" r="6" stroke="#34D399"/>
+        </g>
+      </svg>
+
+      <div class="hero-meta-bar">
+        <span><span class="status-dot"></span>KICAD 10 IPC &amp; CLI READY</span>
+        <span>1–4 LAYER FR-4 · WEBGPU · CUDA · CPU FALLBACK</span>
+        <span class="stamp stamp--copper">OPEN SOURCE · LOCAL FIRST</span>
+      </div>
+
+      <div class="hero-grid">
+        <div>
+          <div class="hero-kicker">OHMIES PCB AUTOMATION SUITE</div>
+          <h1 class="hero-title display">
+            RESISTANCE
+            <span class="line-accent">IS FUTILE.</span>
+          </h1>
+          <p class="hero-copy">
+            Your PCB tool wants you to spend Tuesday dragging 0402 resistors three pixels to the left.
+            <strong>Ohmies</strong> replaces the busywork with circuit-aware auto-placement, universal GPU/CPU routing,
+            copper pours, collision-free silkscreen, SI/PI analysis, and fab-aware DFM — right inside KiCad 10.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn--primary" href="#open-source">Download &amp; Install ↗</a>
+            <a class="btn btn--ghost" href="https://github.com/spdly-studios/ohmies" target="_blank" rel="noopener noreferrer" data-repo-link>GitHub Source</a>
+            <a class="btn btn--ghost" href="labels.html">Net Labels Guide</a>
+          </div>
+        </div>
+
+        <div class="hero-logo-stage">
+          <div class="hero-logo-ring" aria-hidden="true"></div>
+          <img class="hero-logo-img" src="assets/ohmies-logo.png" alt="Ohmies transparent segmented Omega logo" width="440" height="440">
+        </div>
+      </div>
+    </section>
+
+    <!-- Ticker -->
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <span>NO MORE ROUTING AROUND</span>
+        <span>WEBGPU + CUDA + CPU</span>
+        <span>45° OCTILINEAR</span>
+        <span>ZERO ACID TRAPS</span>
+        <span>JLCPCB &amp; PCBWAY</span>
+        <span>IPC-2221 · 2141 · 7351B</span>
+        <span>0.3MM SIG · 0.5MM PWR</span>
+        <span>NO MORE ROUTING AROUND</span>
+        <span>WEBGPU + CUDA + CPU</span>
+        <span>45° OCTILINEAR</span>
+        <span>ZERO ACID TRAPS</span>
+        <span>JLCPCB &amp; PCBWAY</span>
+        <span>IPC-2221 · 2141 · 7351B</span>
+        <span>0.3MM SIG · 0.5MM PWR</span>
+      </div>
+    </div>
+
+    <!-- 02 — THE PROBLEM -->
+    <section id="problem" class="problem halftone-bg">
+      <div class="problem-grid">
+        <div>
+          <span class="eyebrow">02 · Diagnosis</span>
+          <h2 class="problem-title display">
+            YOUR TRACES<br>
+            ARE A <span>MESS.</span>
+          </h2>
+          <p style="font-size:1.1rem; max-width:560px; margin:0 0 1rem; font-weight:500;">
+            Routing is not a personality. Spending four hours untangling a 12-net ESP32 carrier board does not build character — it just burns daylight and gives you wrist pain.
+          </p>
+
+          <ul class="problem-list">
+            <li>
+              <span class="idx">01</span>
+              <div>
+                <strong>Parts dumped outside Edge.Cuts</strong>
+                <p>Update PCB from schematic, stare at a pile of footprints parked off the board like abandoned shopping carts. Manual drag-fest ensues.</p>
+              </div>
+            </li>
+            <li>
+              <span class="idx">02</span>
+              <div>
+                <strong>Two tight turns where one 45° bend belongs</strong>
+                <p>Ugly S-bends, accidental acute acid traps, and vias sprinkled everywhere on a board that didn't need half of them.</p>
+              </div>
+            </li>
+            <li>
+              <span class="idx">03</span>
+              <div>
+                <strong>Silkscreen buried under soldered parts</strong>
+                <p>Looks great in CAD. Invisible the second you solder R1 on top of J1's reference designator.</p>
+              </div>
+            </li>
+            <li>
+              <span class="idx">04</span>
+              <div>
+                <strong>Surprise fab surcharges at checkout</strong>
+                <p>One stray 0.12 mm clearance or undersized via drill turns a $2 promo board into an extra-fee invoice.</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="mess-stage">
+          <div class="mess-stage-head">
+            <span>FIG. 02 — RATSNEST INTERVENTION</span>
+            <span id="mess-status" style="color:#F8586A;">STATE: MANUAL CHAOS</span>
+          </div>
+          <svg id="mess-svg" viewBox="0 0 420 340" width="100%" role="img" aria-label="Comparison between tangled manual PCB traces and clean 45-degree Ohmies routing">
+            <rect x="14" y="14" width="392" height="312" fill="#0B0B0B" stroke="#FF7A00" stroke-width="2.5"/>
+            <rect x="28" y="28" width="364" height="284" fill="none" stroke="#34D399" stroke-width="1" stroke-dasharray="6 4" opacity="0.5"/>
+            <g fill="#F5EDE3" stroke="#0B0B0B" stroke-width="2">
+              <circle cx="70" cy="90" r="8"/><circle cx="70" cy="145" r="8"/>
+              <circle cx="70" cy="200" r="8"/><circle cx="70" cy="255" r="8"/>
+              <circle cx="350" cy="90" r="8"/><circle cx="350" cy="145" r="8"/>
+              <circle cx="350" cy="200" r="8"/><circle cx="350" cy="255" r="8"/>
+            </g>
+            <g id="layer-chaos" fill="none" stroke-width="3.5" stroke-linecap="round">
+              <path d="M70 90 L180 240 L260 65 L350 255" stroke="#F8586A" stroke-dasharray="7 5"/>
+              <path d="M70 145 L210 110 L145 270 L350 90" stroke="#F8586A" stroke-dasharray="7 5"/>
+              <path d="M70 200 L290 220 L185 80 L350 200" stroke="#FFB038" stroke-dasharray="7 5"/>
+              <path d="M70 255 L240 165 L310 275 L350 145" stroke="#FFB038" stroke-dasharray="7 5"/>
+              <text x="210" y="302" text-anchor="middle" fill="#F8586A" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">6 CROSSINGS · 4 SHARP BENDS · PAIN</text>
+            </g>
+            <g id="layer-clean" fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" opacity="0">
+              <path d="M70 90 H350" stroke="#FF7A00"/>
+              <path d="M70 145 H175 L205 175 H320 L350 145" stroke="#38BDF8"/>
+              <path d="M70 200 H155 L185 230 H320 L350 200" stroke="#34D399"/>
+              <path d="M70 255 H350" stroke="#F5EDE3"/>
+              <text x="210" y="302" text-anchor="middle" fill="#34D399" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">0 CROSSINGS · 45° CHAMFERED · 100% ROUTED</text>
+            </g>
+          </svg>
+          <div class="mess-toggle-row">
+            <button type="button" class="mess-btn is-active" id="btn-chaos">Manual Chaos</button>
+            <button type="button" class="mess-btn" id="btn-clean">Let Ohmies Fix It</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="hazard-strip" aria-hidden="true"></div>
+
+    <!-- 03 — CAPABILITIES (Vertical editorial grid — NO scroll hijack!) -->
+    <section id="capabilities" class="capabilities">
+      <div class="cap-inner">
+        <div class="cap-header">
+          <div>
+            <span class="eyebrow">03 · Arsenal</span>
+            <h2 class="cap-title display">
+              STOP PLAYING<br>
+              <em>CONNECT THE DOTS.</em>
+            </h2>
+          </div>
+          <div class="cap-legend">
+            <span class="stamp stamp--green">● IMPLEMENTED</span>
+            <span class="stamp stamp--copper">◐ EXPERIMENTAL</span>
+            <span class="stamp">○ PLANNED</span>
+          </div>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-panel cap-panel--copper cap-panel--wide">
+            <div>
+              <div class="cap-top">
+                <span class="cap-num">01</span>
+                <span class="stamp stamp--cream">IMPLEMENTED</span>
+              </div>
+              <div class="cap-diagram" aria-hidden="true">
+                <svg viewBox="0 0 260 92" width="240" height="84" fill="none">
+                  <rect x="10" y="8" width="240" height="76" stroke="#0B0B0B" stroke-width="2.5"/>
+                  <rect x="92" y="22" width="76" height="48" fill="#0B0B0B"/>
+                  <rect x="24" y="20" width="28" height="52" fill="none" stroke="#0B0B0B" stroke-width="2"/>
+                  <rect x="208" y="28" width="26" height="36" fill="none" stroke="#0B0B0B" stroke-width="2"/>
+                  <rect x="176" y="22" width="16" height="10" fill="#F5EDE3" stroke="#0B0B0B" stroke-width="1.5"/>
+                  <line x1="52" y1="46" x2="92" y2="46" stroke="#F5EDE3" stroke-width="1.5" stroke-dasharray="3 3"/>
+                  <line x1="168" y1="46" x2="208" y2="46" stroke="#F5EDE3" stroke-width="1.5" stroke-dasharray="3 3"/>
+                </svg>
+              </div>
+              <h3 class="cap-name">Circuit-Aware Auto-Placement</h3>
+              <p class="cap-desc">Pulls every scattered schematic part strictly inside the true Edge.Cuts polygon — arcs, chamfers, and all — while pairing decoupling caps, crystals, connectors, and moving embedded RF keepouts with their parent IC.</p>
+            </div>
+            <ul class="cap-specs">
+              <li>True Edge.Cuts + asymmetric courtyards · NPTH-safe IC detection</li>
+              <li>Owned keepouts transform rigidly with rotated footprints</li>
+            </ul>
+          </article>
+
+          <article class="cap-panel cap-panel--wide">
+            <div>
+              <div class="cap-top">
+                <span class="cap-num">02</span>
+                <span class="stamp stamp--green">IMPLEMENTED</span>
+              </div>
+              <div class="cap-diagram" aria-hidden="true">
+                <svg viewBox="0 0 260 92" width="240" height="84" fill="none">
+                  <path d="M18 72 H76 L108 40 H164 L188 18 H242" stroke="#FF7A00" stroke-width="4" stroke-linecap="round"/>
+                  <path d="M18 22 H84 L126 62 H242" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round"/>
+                  <circle cx="164" cy="40" r="6" fill="#0B0B0B" stroke="#F5EDE3" stroke-width="2.5"/>
+                  <circle cx="188" cy="18" r="6" fill="#0B0B0B" stroke="#FF7A00" stroke-width="2.5"/>
+                </svg>
+              </div>
+              <h3 class="cap-name">Universal GPU + CPU Routing</h3>
+              <p class="cap-desc">1–4 layer WebGPU/WGSL wave propagation trying every hardware adapter (Vulkan, Metal, D3D12, OpenGL, discrete or integrated), optional CUDA/CuPy, and guaranteed vectorized NumPy CPU fallback.</p>
+            </div>
+            <ul class="cap-specs">
+              <li>45° octilinear, double-turn collapse &amp; inward border escape</li>
+              <li>Strict 0-via 1L enforcement · H/V inner plane discipline</li>
+            </ul>
+          </article>
+
+          <article class="cap-panel cap-panel--alt">
+            <div>
+              <div class="cap-top"><span class="cap-num">03</span><span class="stamp stamp--green">IMPLEMENTED</span></div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">Copper Pouring</h3>
+              <p class="cap-desc">Perpendicular miter-clamped inward polygon offsets for 1L–4L GND and power planes with automatic KiCad refill.</p>
+            </div>
+            <ul class="cap-specs"><li>Matches edge margin</li><li>Respects RF keepouts</li></ul>
+          </article>
+
+          <article class="cap-panel">
+            <div>
+              <div class="cap-top"><span class="cap-num">04</span><span class="stamp stamp--green">IMPLEMENTED</span></div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">Silkscreen Engine</h3>
+              <p class="cap-desc">Separate Front/Back collision sets, glyph-aware width, owner-clarity scoring, Pass-2 swap relaxation, and zero labels under soldered parts.</p>
+            </div>
+            <ul class="cap-specs"><li>0.25 mm pad clearance</li><li>JLCPCB ≥0.80 / 0.15 mm</li></ul>
+          </article>
+
+          <article class="cap-panel cap-panel--alt">
+            <div>
+              <div class="cap-top"><span class="cap-num">05</span><span class="stamp stamp--green">IMPLEMENTED</span></div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">Impedance Solvers</h3>
+              <p class="cap-desc">Hammerstad–Jensen microstrip, IPC-2141 stripline, CPWG, and edge-coupled differential pairs solved directly for target Z0.</p>
+            </div>
+            <ul class="cap-specs"><li>50Ω · 90Ω · 100Ω · 120Ω</li><li>Real stackup Er</li></ul>
+          </article>
+
+          <article class="cap-panel">
+            <div>
+              <div class="cap-top"><span class="cap-num">06</span><span class="stamp stamp--green">IMPLEMENTED</span></div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">SI, PI &amp; IPC DRC</h3>
+              <p class="cap-desc">Aligned reports for impedance error, delay, skew, 3W/5W crosstalk, IR drop, acute bends, loop inductance, and `kicad-cli` DRC.</p>
+            </div>
+            <ul class="cap-specs"><li>JLCPCB · PCBWay · Custom</li><li>0.30 / 0.50 mm baseline</li></ul>
+          </article>
+        </div>
+
+        <div class="roadmap-strip">
+          <div class="roadmap-cell">
+            <span class="stamp stamp--copper">EXPERIMENTAL</span>
+            <h4>CUDA via CuPy</h4>
+            <p>Automatic fallback path if CuPy is installed and no WebGPU adapter initializes.</p>
+          </div>
+          <div class="roadmap-cell">
+            <span class="stamp stamp--copper">EXPERIMENTAL</span>
+            <h4>Auto Meander Tuning</h4>
+            <p>Basic trombone length matching for diff/bus groups; interactive tuning still evolving.</p>
+          </div>
+          <div class="roadmap-cell">
+            <span class="stamp">PLANNED</span>
+            <h4>BGA Escape Fanout</h4>
+            <p>Dedicated dog-bone and blind/buried via escape generation for fine-pitch BGAs.</p>
+          </div>
+          <div class="roadmap-cell">
+            <span class="stamp">PLANNED</span>
+            <h4>Push-and-Shove Edit</h4>
+            <p>Real-time manual trace editing coupled directly to the Ohmies constraint solver.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 — PERFORMANCE -->
+    <section id="performance" class="performance halftone-bg">
+      <div class="perf-inner">
+        <span class="eyebrow">04 · Benchmarks</span>
+        <h2 class="perf-title display">
+          YOUR GPU HAS BEEN<br>
+          <span>WAITING FOR THIS.</span>
+        </h2>
+        <p style="max-width:680px; color:var(--cream-dim); font-size:1.05rem;">
+          Ohmies automatically picks the fastest available compute backend on your machine and gracefully degrades all the way to vectorized NumPy CPU when no GPU drivers exist.
+        </p>
+
+        <div class="perf-hero-stats">
+          <div class="stat-box">
+            <div class="stat-label">GPU Kernel (256×256×4)</div>
+            <div class="stat-num stat-num--copper"><span class="counter" data-target="6.29" data-dec="2">6.29</span> ms</div>
+            <div class="stat-sub">WGPU (Vulkan) · 41,660 cells/ms</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">CPU Fallback (NumPy)</div>
+            <div class="stat-num"><span class="counter" data-target="513.59" data-dec="2">513.59</span> ms</div>
+            <div class="stat-sub">510 cells/ms · 261,632 reachable cells</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Measured Speedup</div>
+            <div class="stat-num stat-num--green"><span class="counter" data-target="81.7" data-dec="1">81.7</span>×</div>
+            <div class="stat-sub">Wall-clock elapsed on RTX 5060</div>
+          </div>
+        </div>
+
+        <div class="perf-split">
+          <div class="bench-bars">
+            <div class="bench-head">
+              <span>DISTANCE-FIELD THROUGHPUT</span>
+              <span>NVIDIA GEFORCE RTX 5060</span>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta">
+                <span>WGPU (VULKAN) — 256 SWEEPS</span>
+                <span style="color:var(--copper); font-weight:700;">41,660 cells/ms · 6.29 ms</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-fill--gpu" data-width="100"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-meta">
+                <span>CPU NUMPY FALLBACK — 171 SWEEPS</span>
+                <span style="color:var(--cream);">510 cells/ms · 513.59 ms</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-fill--cpu" data-width="4"></div></div>
+            </div>
+            <p class="perf-footnote">
+              CPU bar is drawn at 4% width (literal ratio is 1.2%) so it stays visible. Measured via <code>python -m ohmies gpu-info --size 256 --layers 4</code>.
+            </p>
+          </div>
+
+          <div class="table-scroll">
+            <table class="board-table">
+              <thead>
+                <tr>
+                  <th>Test Board (2L, 2 mm Edge)</th>
+                  <th>Routed</th>
+                  <th>Length</th>
+                  <th>Vias</th>
+                  <th>Silk</th>
+                  <th>Runtime</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>simple_1layer</td>
+                  <td class="ok">12/12 (100%)</td>
+                  <td>114.5 mm</td>
+                  <td>2</td>
+                  <td class="ok">7/7</td>
+                  <td>385.4 ms</td>
+                </tr>
+                <tr>
+                  <td>complex_1layer</td>
+                  <td class="ok">37/37 (100%)</td>
+                  <td>422.7 mm</td>
+                  <td>10</td>
+                  <td class="ok">20/20</td>
+                  <td>1,195.7 ms</td>
+                </tr>
+                <tr>
+                  <td>esp-proj (live KiCad 10)</td>
+                  <td class="ok">29/29 (100%)</td>
+                  <td>643.5 mm</td>
+                  <td>27</td>
+                  <td class="ok">11/11</td>
+                  <td>1 pass*</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="perf-footnote">
+              *Fresh auto-place improved <code>esp-proj</code> HPWL from 554.7 mm to 479.1 mm (+13.6%). Results vary with board density and hardware.
+            </p>
+          </div>
+        </div>
+
+        <div class="fallback-strip" aria-label="Universal hardware fallback chain">
+          <span class="stamp stamp--solid">FALLBACK CHAIN</span>
+          <span>Discrete GPU (Vulkan · Metal · D3D12)</span>
+          <span class="fallback-arrow">→</span>
+          <span>Integrated GPU (Intel · AMD · Apple Silicon)</span>
+          <span class="fallback-arrow">→</span>
+          <span>OpenGL / GLES</span>
+          <span class="fallback-arrow">→</span>
+          <span>CUDA (CuPy)</span>
+          <span class="fallback-arrow">→</span>
+          <span style="color:var(--green); font-weight:700;">NumPy CPU (Always Works)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 — THE SOFTWARE -->
+    <section id="software" class="software">
+      <div class="soft-inner">
+        <div class="soft-header">
+          <div>
+            <span class="eyebrow">05 · Actual Interface</span>
+            <h2 class="soft-title display">
+              LESS TALK.<br>
+              <span>MORE COPPER.</span>
+            </h2>
+          </div>
+          <p style="max-width:420px; color:var(--cream-dim); margin:0;">
+            Real captures straight from the running KiCad 10 plugin window featuring the transparent Omega logo. Click any frame to enlarge.
+          </p>
+        </div>
+
+        <div class="soft-tabs" role="tablist" aria-label="Ohmies application views">
+          <button type="button" class="soft-tab is-active" role="tab" aria-selected="true"
+                  data-img="assets/app-board.png"
+                  data-cap="Board Tab — Custom (0.30mm Sig · 0.50mm Pwr), live PCB canvas, rotated silkscreen (20/20 clean), and two-row Full Flow control."
+                  data-alt="Ohmies Board tab showing PCB preview, layer toggles, and Execute Full Flow button">
+            <span>VIEW 01</span>Board &amp; Full Flow
+          </button>
+          <button type="button" class="soft-tab" role="tab" aria-selected="false"
+                  data-img="assets/app-rules.png"
+                  data-cap="Rules Tab — Live-editable clearance and trace width steppers, Save as Custom persistence, and one-click JLCPCB optimization."
+                  data-alt="Ohmies Rules tab showing clearance and trace width steppers and Save as Custom button">
+            <span>VIEW 02</span>Rules &amp; Custom Sets
+          </button>
+          <button type="button" class="soft-tab" role="tab" aria-selected="false"
+                  data-img="assets/app-si.png"
+                  data-cap="Signal Integrity Tab — Aligned per-net impedance, delay, IR drop, crosstalk, and color-coded diagnostic tags."
+                  data-alt="Ohmies Signal Integrity report view">
+            <span>VIEW 03</span>Signal Integrity
+          </button>
+          <button type="button" class="soft-tab" role="tab" aria-selected="false"
+                  data-img="assets/app-drc.png"
+                  data-cap="Standards &amp; DRC Tab — Readable IPC-2221B, IPC-2152, IPC-2141, IPC-6012, and loop-inductance audit view."
+                  data-alt="Ohmies Standards and DRC audit view">
+            <span>VIEW 04</span>Standards · DRC
+          </button>
+        </div>
+
+        <figure class="soft-frame" id="soft-frame" tabindex="0" role="button" aria-label="Open full-size screenshot">
+          <img id="soft-img" src="assets/app-board.png" alt="Ohmies Board tab showing PCB preview, layer toggles, and Execute Full Flow button">
+          <figcaption class="soft-caption-bar">
+            <span id="soft-cap">Board Tab — Custom (0.30mm Sig · 0.50mm Pwr), live PCB canvas, rotated silkscreen (20/20 clean), and two-row Full Flow control.</span>
+            <span class="mono" style="color:var(--copper);">CLICK TO ENLARGE ↗</span>
+          </figcaption>
+        </figure>
+
+        <div class="flow-strip" aria-label="Ohmies workflow steps">
+          <div class="flow-step"><strong>01</strong><span>PLACE</span></div>
+          <div class="flow-step"><strong>02</strong><span>ROUTE</span></div>
+          <div class="flow-step"><strong>03</strong><span>POUR</span></div>
+          <div class="flow-step"><strong>04</strong><span>SILK</span></div>
+          <div class="flow-step flow-step--cta"><strong>STEP 05</strong><span>APPLY TO KICAD ↗</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 — OPEN SOURCE -->
+    <section id="open-source" class="opensource halftone-bg">
+      <div class="os-inner">
+        <span class="eyebrow" style="color:var(--void); background:var(--copper); padding:0.3rem 0.7rem;">06 · Open Source</span>
+        <h2 class="os-title display">
+          NO SECRET <span>SAUCE.</span>
+        </h2>
+        <p style="font-size:1.1rem; max-width:660px; font-weight:500;">
+          Every solver, WGSL shader, placement heuristic, impedance formula, and DFM table is readable Python. No telemetry, no account wall, no cloud dependency. Inspect it, break it, send a PR.
+        </p>
+
+        <div class="os-grid">
+          <div class="code-block">
+            <div class="code-block-head">
+              <span>Quick Install · KiCad 10</span>
+              <button type="button" class="copy-btn" id="copy-install">Copy</button>
+            </div>
+            <pre id="install-cmd"># 1. Install Ohmies into KiCad 10 plugins/ohmies
+python install_plugin.py
+
+# 2. Check GPU, CUDA, and CPU fallback chain
+python -m ohmies gpu-info --size 256 --layers 4
+
+# 3. Route or audit any .kicad_pcb via CLI
+python -m ohmies route board.kicad_pcb --layers 2
+python -m ohmies jlc-audit board.kicad_pcb</pre>
+          </div>
+
+          <div class="os-cards">
+            <div class="os-card">
+              <span class="stamp stamp--solid">CORE</span>
+              <h3>Decoupled Architecture</h3>
+              <p>KiCad 10 IPC API, legacy SWIG, and standalone CLI all share one pure <code>BoardModel</code>.</p>
+            </div>
+            <div class="os-card">
+              <span class="stamp">DOCS</span>
+              <h3>Net Labels Reference</h3>
+              <p>Interactive web guide covering all 17 semantic net classes, widths, isolation, and placement hints.</p>
+              <a href="labels.html">Open Net Labels ↗</a>
+            </div>
+            <div class="os-card">
+              <span class="stamp">TESTS</span>
+              <h3>35 Automated Checks</h3>
+              <p>End-to-end suite verifying 1L–4L routing, impedance, keepout sync, silkscreen, and fab config sets.</p>
+            </div>
+            <div class="os-card">
+              <span class="stamp stamp--copper">CONTRIBUTE</span>
+              <h3>Open Tracks</h3>
+              <p>BGA fanout, push-and-shove editing, Linux/macOS IPC polish, and more fab profiles welcome.</p>
+              <a href="https://github.com/spdly-studios/ohmies" target="_blank" rel="noopener noreferrer" data-repo-link>Browse Repository ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 — FINAL CTA -->
+    <section id="final-cta" class="final-cta">
+      <img class="final-logo" src="assets/ohmies-logo.png" alt="" aria-hidden="true">
+      <div class="final-cta-inner">
+        <span class="stamp stamp--cream">07 · End of Transmission</span>
+        <h2 class="final-title display">
+          RESISTANCE HAS BEEN<br>
+          <span>FUTILE</span> LONG ENOUGH.
+        </h2>
+        <div class="final-actions">
+          <a class="btn btn--dark" href="#open-source">Install Ohmies ↗</a>
+          <a class="btn btn--ghost" href="labels.html" style="border-color:#0B0B0B; color:#0B0B0B; background:#F5EDE3; box-shadow:5px 5px 0 #0B0B0B;">Browse Net Labels</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>OHMIES · RESISTANCE IS FUTILE · BUILT FOR KICAD 10</span>
+    <div class="footer-links">
+      <a href="#hero">Top</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#performance">Benchmarks</a>
+      <a href="#software">Interface</a>
+      <a href="labels.html">Net Labels</a>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Full resolution screenshot preview">
+    <button type="button" class="lightbox-close" id="lightbox-close">ESC · CLOSE ×</button>
+    <img id="lightbox-img" src="" alt="">
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

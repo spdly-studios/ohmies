@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from viapath.board_generator import (
+from ohmies.board_generator import (
     generate_complex_1layer_board,
     generate_simple_1layer_board,
     make_synthetic_multilayer_board,
 )
-from viapath.kicad_sexpr import load_kicad_pcb, save_routed_kicad_pcb
-from viapath.models import DesignRules
-from viapath.net_classifier import classify_nets
-from viapath.router import ViaPathRouter
-from viapath.si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
-from viapath.stackup import stackup_for_layers
+from ohmies.kicad_sexpr import load_kicad_pcb, save_routed_kicad_pcb
+from ohmies.models import DesignRules
+from ohmies.net_classifier import classify_nets
+from ohmies.router import OhmiesRouter
+from ohmies.si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
+from ohmies.stackup import stackup_for_layers
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_BOARDS_DIR = ROOT / "test_boards"
@@ -49,7 +49,7 @@ def test_multilayer_crossing_boards_route_100pct(layers: int):
     stackup = stackup_for_layers(layers)
     rules = DesignRules(grid_step_mm=0.25, allow_vias=True, max_ripup_iterations=8, prefer_gpu=True)
     classify_nets(board, stackup, rules)
-    router = ViaPathRouter(board, stackup, rules)
+    router = OhmiesRouter(board, stackup, rules)
     tracks, vias, stats = router.route()
     assert stats.routed_connections == stats.total_connections
     assert stats.total_length_mm > 0
@@ -67,7 +67,7 @@ def test_simple_1layer_board_e2e_drc():
     stackup = stackup_for_layers(1)
     rules = DesignRules(grid_step_mm=0.20, allow_vias=False, max_ripup_iterations=12, prefer_gpu=True)
     classify_nets(board, stackup, rules)
-    router = ViaPathRouter(board, stackup, rules)
+    router = OhmiesRouter(board, stackup, rules)
     tracks, vias, stats = router.route()
     report = analyze_signal_integrity(board, stackup, rules)
 
@@ -96,7 +96,7 @@ def test_complex_1layer_board_e2e_drc():
     stackup = stackup_for_layers(1)
     rules = DesignRules(grid_step_mm=0.20, allow_vias=False, max_ripup_iterations=16, prefer_gpu=True)
     classify_nets(board, stackup, rules)
-    router = ViaPathRouter(board, stackup, rules)
+    router = OhmiesRouter(board, stackup, rules)
     tracks, vias, stats = router.route()
     report = analyze_signal_integrity(board, stackup, rules)
 

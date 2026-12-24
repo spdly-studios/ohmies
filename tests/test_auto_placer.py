@@ -2,8 +2,8 @@
 
 import math
 
-from viapath.models import BoardModel, Footprint, Pad
-from viapath.placer import _overlaps, auto_place_board, compute_hpwl
+from ohmies.models import BoardModel, Footprint, Pad
+from ohmies.placer import _overlaps, auto_place_board, compute_hpwl
 
 
 def _make_scattered_mcu_board() -> BoardModel:
@@ -108,7 +108,7 @@ def test_auto_placer_pin1_origin_courtyard_and_no_merged_drills():
     """Regression test: Pin-1-origin thru-hole headers & large modules must NEVER
     overlap courtyards or merge drill holes.
     """
-    from viapath.placer import _drill_or_pad_conflict
+    from ohmies.placer import _drill_or_pad_conflict
 
     # U1 is a large Pin-1-origin DIP/module extending +20mm right and +30mm down
     pads = [
@@ -150,3 +150,29 @@ def test_auto_placer_pin1_origin_courtyard_and_no_merged_drills():
         for j in range(i + 1, len(fps)):
             assert not _overlaps(fps[i], fps[j], margin_mm=0.2)
             assert not _drill_or_pad_conflict(fps[i], fps[j], b.pads)
+
+
+def test_module_with_npth_holes_is_not_classified_as_mounting_hole():
+    """A multi-pin module/IC with NPTH mounting holes (e.g. ESP32 DevKit) must be anchor_ic, not mounting_hole."""
+    pads = [
+        Pad("U1", "", "", 10.0, 10.0, 3.0, 3.0, "circle", "np_thru_hole", 3.0, ["*.Cu"]),
+        Pad("U1", "", "", 35.0, 10.0, 3.0, 3.0, "circle", "np_thru_hole", 3.0, ["*.Cu"]),
+        Pad("U1", "1", "3V3", 10.0, 14.0, 1.6, 1.6, "circle", "thru_hole", 0.9, ["*.Cu"]),
+        Pad("U1", "2", "GND", 10.0, 16.54, 1.6, 1.6, "circle", "thru_hole", 0.9, ["*.Cu"]),
+        Pad("U1", "3", "SDA", 35.0, 14.0, 1.6, 1.6, "circle", "thru_hole", 0.9, ["*.Cu"]),
+        Pad("U1", "4", "SCL", 35.0, 16.54, 1.6, 1.6, "circle", "thru_hole", 0.9, ["*.Cu"]),
+        Pad("H1", "", "", 3.0, 3.0, 2.7, 2.7, "circle", "np_thru_hole", 2.7, ["*.Cu"]),
+    ]
+    b = BoardModel(
+        name="ESP_NPTH_Test",
+        width_mm=55.0,
+        height_mm=50.0,
+        outline_mm=[(0, 0), (55, 0), (55, 50), (0, 50)],
+        pads=pads,
+    )
+    auto_place_board(b, edge_margin_mm=2.0)
+    by_ref = {fp.ref: fp for fp in b.footprints}
+    assert by_ref["U1"].role == "anchor_ic"
+    assert not by_ref["U1"].locked
+    assert by_ref["H1"].role == "mounting_hole"
+    assert by_ref["H1"].locked

@@ -1,21 +1,21 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
-  "identifier": "com.viapath.router",
-  "name": "ViaPath",
-  "description": "ViaPath",
+  "identifier": "com.ohmies.router",
+  "name": "Ohmies",
+  "description": "Ohmies — Resistance is Futile",
   "runtime": {
     "type": "python"
   },
   "actions": [
     {
       "identifier": "open_router",
-      "name": "ViaPath",
-      "description": "ViaPath",
+      "name": "Ohmies",
+      "description": "Ohmies — Resistance is Futile",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "ipc_entry.py",
-      "icons-light": ["resources/viapath_icon.png"],
-      "icons-dark": ["resources/viapath_icon.png"]
+      "icons-light": ["resources/ohmies_icon.png"],
+      "icons-dark": ["resources/ohmies_icon.png"]
     }
   ]
 }

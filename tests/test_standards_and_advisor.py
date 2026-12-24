@@ -1,10 +1,10 @@
 """Tests for executable IPC/EMC/DFM standards engine and adaptive board advisor."""
 
-from viapath.adaptive_advisor import apply_adaptive_profile, profile_board
-from viapath.models import BoardModel, DesignRules, Pad, Track
-from viapath.net_classifier import classify_nets
-from viapath.stackup import stackup_for_layers
-from viapath.standards_engine import (
+from ohmies.adaptive_advisor import apply_adaptive_profile, profile_board
+from ohmies.models import BoardModel, DesignRules, Pad, Track
+from ohmies.net_classifier import classify_nets
+from ohmies.stackup import stackup_for_layers
+from ohmies.standards_engine import (
     analyze_corner_angles,
     audit_board_standards,
     estimate_loop_inductance_nh,
@@ -76,4 +76,4 @@ def test_adaptive_advisor_detects_mixed_signal_and_high_speed():
 
     audit = audit_board_standards(b, st, rules)
     assert 0 <= audit.overall_score <= 100
-    assert f"Standards  {audit.overall_score}/100" in format_standards_audit_text(audit)
+    assert f"STANDARDS & DRC AUDIT  {audit.overall_score}/100" in format_standards_audit_text(audit)

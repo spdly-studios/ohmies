@@ -1,10 +1,10 @@
 """Tests for IPC-2221 power trace sizing and SI analyzer."""
 
-from viapath.models import BoardModel, DesignRules, NetRole, NetRule, Pad, Track, Via
-from viapath.net_classifier import classify_nets
-from viapath.power import analyze_power_trace, ipc2221_max_current_a, ipc2221_trace_width_mm
-from viapath.si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
-from viapath.stackup import make_1layer_stackup, make_4layer_stackup
+from ohmies.models import BoardModel, DesignRules, NetRole, NetRule, Pad, Track, Via
+from ohmies.net_classifier import classify_nets
+from ohmies.power import analyze_power_trace, ipc2221_max_current_a, ipc2221_trace_width_mm
+from ohmies.si_analyzer import analyze_signal_integrity, format_si_report_markdown, si_report_to_json
+from ohmies.stackup import make_1layer_stackup, make_4layer_stackup
 
 
 def test_ipc2221_power_scaling():
@@ -80,5 +80,5 @@ def test_si_analyzer_detects_crosstalk_and_skew():
     assert report.score < 100
     assert any(i.category == "skew" for i in report.issues)
     assert any(i.category == "crosstalk" for i in report.issues)
-    assert "# ViaPath Signal Integrity Report" in format_si_report_markdown(report)
+    assert "# Ohmies Signal Integrity Report" in format_si_report_markdown(report)
     assert '"si_score"' in si_report_to_json(report)

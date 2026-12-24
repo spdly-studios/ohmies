@@ -1,4 +1,4 @@
-"""KiCad 10/11 IPC API plugin entrypoint for ViaPath."""
+"""KiCad 10/11 IPC API plugin entrypoint for Ohmies."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 def main() -> int:
     import wx
-    from viapath.kicad_ipc import (
+    from ohmies.kicad_ipc import (
         apply_copper_pours_via_ipc,
         apply_placements_via_ipc,
         apply_routes_via_ipc,
@@ -29,7 +29,7 @@ def main() -> int:
         connect_kicad,
         read_board_via_ipc,
     )
-    from viapath.ui.main_dialog import ViaPathDialog
+    from ohmies.ui.main_dialog import OhmiesDialog
 
     app = wx.App(False)
     try:
@@ -41,7 +41,7 @@ def main() -> int:
             f"Could not connect to KiCad 10 IPC API.\n\n"
             f"Make sure 'Enable KiCad API' is checked in Preferences → Plugins "
             f"and a board is open in the PCB Editor.\n\nDetails: {exc}",
-            "ViaPath",
+            "Ohmies",
             wx.OK | wx.ICON_ERROR,
         )
         return 1
@@ -58,7 +58,7 @@ def main() -> int:
     def on_pour(pours):
         return apply_copper_pours_via_ipc(kboard, pours)
 
-    dlg = ViaPathDialog(
+    dlg = OhmiesDialog(
         None, board=board_model,
         apply_callback=on_apply, place_callback=on_place, silk_callback=on_silk, pour_callback=on_pour,
     )
