@@ -2,7 +2,7 @@
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "com.ohmies.router",
   "name": "Ohmies",
-  "description": "Ohmies — Resistance is Futile",
+  "description": "Circuit-aware auto-placement, 1-4 layer routing, copper pour, silkscreen, and SI/DRC checks for KiCad PCBs",
   "runtime": {
     "type": "python"
   },
@@ -10,7 +10,7 @@
     {
       "identifier": "open_router",
       "name": "Ohmies",
-      "description": "Ohmies — Resistance is Futile",
+      "description": "Place, route, pour, silkscreen, and audit the open board",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "ipc_entry.py",

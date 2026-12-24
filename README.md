@@ -23,7 +23,8 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 ### 1. Circuit-Aware Auto-Placement (`ohmies/placer.py`)
 - **True `Edge.Cuts` polygon containment**: Handles rectangles, chained segments, arcs, circles, and chamfered/L-shaped polygons so every unlocked footprint stays strictly inside your configured edge margin.
 - **Exact asymmetric courtyards**: Uses real KiCad `F.CrtYd` / `B.CrtYd` bounds to prevent overlapping courtyards and merged drill holes.
-- **Functional floorplanning**: Netlist-driven edge connectors, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), 1-to-1 decoupling caps, crystals/load caps, and deterministic simulated-annealing polish.
+- **Functional floorplanning**: Netlist-driven edge connectors ordered by the pins they connect to, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), crystals/load caps against the clock pins, and 1-to-1 decoupling caps that report the loop inductance of each pair in nH.
+- **Multi-objective refine**: weighted HPWL (clock 3.0, high-speed 2.4, analog 1.8, power 1.5, ground 0.8) plus ratsnest crossings, a four-orientation search per footprint, and a deterministic annealing pass over moves, rotations, and same-size swaps (`compute_hpwl`, `_anneal_refine`, `_optimize_rotation_for_hpwl`). Every accepted move stays inside Edge.Cuts with no courtyard overlap and no drill conflict.
 - **Rigid keepout synchronization**: Footprint-embedded keepout polygons (e.g., ESP32 RF antenna zones) move and rotate rigidly with their parent footprint during placement, preview, routing, pouring, and silkscreen.
 
 ### 2. Universal GPU + CPU 1–4 Layer Router (`ohmies/router.py`, `ohmies/gpu_backend.py`)
@@ -32,6 +33,8 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
   2. **CUDA (`cupy`)** — optional fallback if installed and no WebGPU adapter initializes.
   3. **Vectorized NumPy CPU fallback** — guaranteed universal on Windows, Linux, and macOS (x86/ARM) with zero GPU drivers required.
 - **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes, H/V discipline protecting inner planes on 3L–4L, and strict **0-via enforcement in 1L mode**.
+- **Cost fields per expansion**: clearance/keepout block mask, crosstalk proximity field scaled by an SI weight that decays across passes, via cost, and bend cost. Connections that fail a pass move to the front of the next one and raise the history cost around them.
+- **Length matching**: trombone meanders on the shorter side of differential pairs and matched bus groups, within the configured tolerance.
 - **Clean 45° geometry**: Bend-aware backtracking, full-span octilinear shortcutting, iterative double-turn collapse, chamfering, and collinear merging.
 
 ### 3. Design Config Sets (`ohmies/fab_presets.py`, `ohmies/jlcpcb.py`)
@@ -40,7 +43,7 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 | Family | Presets | Key Defaults |
 | :--- | :--- | :--- |
 | **Custom** | `Custom (0.30mm Sig / 0.50mm Pwr)` (default) | `0.30 mm` signal · `0.50 mm` power · `0.20 mm` clearance · `2.00 mm` edge — live-editable and saved via **Save as Custom** (`~/.ohmies_custom_config.json`) |
-| **Adaptive** | `Adaptive Auto (Smart IPC + DFM)` | Auto-tunes widths, clearance, via cost, and density from board profile |
+| **Adaptive** | `Adaptive Auto (Smart IPC + DFM)` | Profiles area, pad density, minimum pad pitch, SMD ratio, highest rail, and mixed-signal/high-speed/switching content, then sets the routing grid (0.10–0.175 mm), IPC-2221B clearance, via cost, rip-up budget, and IPC-7351B density tier |
 | **JLCPCB Set** | `1L_STD_1OZ`, `2L_STD_1OZ`, `2L_STD_2OZ`, `2L_THIN_08`, `4L_7628_1OZ`, `4L_3313_1OZ`, `4L_1080_1OZ`, `4L_7628_2OZ` | Zero-fee standard tolerances, controlled-impedance stackups, and `0–100` cost-tier auditor (`Standard ($2 Promo)`, `Standard`, `Extra Fee`, `CAM Fail`) |
 | **PCBWay Set** | `PCBW_2L_1OZ` (6/6 mil), `PCBW_2L_2OZ` (2 oz), `PCBW_2L_ADV` (4/4 mil), `PCBW_4L_STD` | Real PCBWay trace/space, via, and stackup limits |
 
@@ -56,7 +59,7 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 ### 5. Impedance, SI/PI & IPC Standards
 - **Net classification** (`ohmies/net_classifier.py`, `ohmies/label_spec.json`): 17 semantic net classes feeding 13 engineering wire profiles.
 - **Impedance solvers** (`ohmies/impedance.py`): Microstrip, stripline, elliptic-integral CPWG, and edge-coupled differential pairs (`50 Ω`, `75 Ω`, `90 Ω`, `100 Ω`, `120 Ω`).
-- **SI/PI analyzer** (`ohmies/si_analyzer.py`) & **IPC standards engine** (`ohmies/standards_engine.py`): Aligned plain-text reports, Markdown/JSON exports, IPC-2221B voltage clearance, IPC-2152 thermal derating, IPC-2141 Z0 tolerance, IPC-6012 corner geometry, IPC-7351B courtyards, loop inductance estimates, and one-click `kicad-cli` DRC.
+- **SI/PI analyzer** (`ohmies/si_analyzer.py`) & **IPC standards engine** (`ohmies/standards_engine.py`): Aligned plain-text reports, Markdown/JSON exports, target vs achieved `Z0`/`Zdiff`, skew in mm and ps, 3W/5W crosstalk with parallel-run length and edge gap, return-path continuity, via count with parasitic estimate, IR drop and current density, IPC-2221B voltage clearance, IPC-2152 thermal derating, IPC-2141 Z0 tolerance, IPC-6012 corner geometry, IPC-7351B courtyards, loop inductance estimates, and one-click `kicad-cli` DRC.
 
 ### 6. Dark Studio UI (`ohmies/ui/`)
 - **Ohmies Palette**: Void `#0B0B0B`, Panel `#151820`, Cream `#F5EDE3`, Copper `#FF7A00` — with green for success/`PASS`, red for errors/`FAIL`, and blue/cyan for layer visualization.

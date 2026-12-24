@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ohmies"
 version = "1.0.0"
-description = "GPU-accelerated 1-4 layer PCB routing tool with impedance control, power/signal sizing, and signal integrity analysis for KiCad 10"
+description = "Circuit-aware PCB auto-placement, 1-4 layer GPU/CPU routing, copper pour, silkscreen, controlled impedance, and SI/PI/DFM checks for KiCad 10"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}

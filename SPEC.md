@@ -1,66 +1,115 @@
 # Ohmies — Product & Technical Specification (v1.0)
 
 ## 1. Who It Is For
-Hardware engineers, PCB designers, and KiCad 10.0 users who want fast, GPU-accelerated autorouting with built-in impedance control, power/signal trace width sizing, minimum trace length & via count, and signal integrity (SI) verification—without leaving KiCad or switching to external proprietary routers.
+Hardware engineers, PCB designers, and KiCad 10.0 users who want placement, routing, copper pour, silkscreen, impedance control, power/signal trace width sizing, and signal integrity verification inside KiCad, without exporting the board to a separate tool.
 
 ## 2. The One Job It Does
-Take an unrouted or partially routed **1-layer to 4-layer KiCad 10.0 PCB**, automatically classify its nets (power, ground, differential pairs, high-speed impedance-controlled signals, standard signals), compute proper per-net trace widths and clearances, route all nets on the GPU with minimal trace length and minimal vias, perform post-route smoothing/length matching, verify signal integrity and KiCad DRC, and commit the routed tracks and vias cleanly back into KiCad.
+Take a KiCad 10.0 PCB whose parts are scattered inside or outside the outline and whose nets are unrouted or half-routed. Place every unlocked footprint legally inside Edge.Cuts with circuit-aware floorplanning. Classify the nets (power, ground, differential pairs, high-speed impedance-controlled signals, buses, analog, standard signals) and compute per-net trace widths and clearances. Route 1 to 4 layers with negotiated-congestion rip-up and reroute. Pour GND and power zones. Place collision-free silkscreen. Verify signal integrity and KiCad DRC. Commit tracks, vias, zones, and silkscreen text back into KiCad as one undoable action.
 
 ## 3. Core Capabilities (v1.0)
-- **Layer Support (1L–4L)**: Seamless support for 1-layer (single-sided, 0 vias), 2-layer, 3-layer, and 4-layer (standard Sig–GND–PWR–Sig or customizable stackups) boards.
-- **GPU Acceleration**:
-  - Primary GPU backend: **WebGPU / WGSL compute shaders** (`wgpu`) executing directly on the user's GPU (verified on NVIDIA GeForce RTX 5060 via Vulkan/DX12), with zero CUDA toolkit installation required.
-  - Optional CUDA acceleration auto-detect (`cupy` if installed).
-  - Automatic vectorized NumPy/SciPy CPU fallback so Ohmies works on every machine.
-  - GPU-accelerated kernels: parallel clearance/keepout dilation, crosstalk/proximity cost fields, and parallel multi-layer 8-direction (octilinear 45°/90°) wave-propagation distance relaxation.
-- **Impedance Control & Matching**:
-  - Solvers for **Microstrip**, **Embedded/Symmetric Stripline**, **Coplanar Waveguide with Ground (CPWG)** (ideal for 1-layer/2-layer impedance routing), and **Edge-Coupled Differential** microstrip/stripline/CPWG.
-  - Presets: `50 Ω` single-ended, `75 Ω` single-ended, `90 Ω` USB diff pair, `100 Ω` high-speed diff pair, plus custom target impedance and stackup (`Er`, `H`, copper weight, solder mask).
-  - Length-matching / skew tuning (trombone meanders) for differential pairs and matched signal groups within user tolerance.
-- **Power vs. Signal Trace Widths**:
-  - **IPC-2221** external/internal conductor sizing based on net current (A), allowed temperature rise (`ΔT`), and copper thickness (oz/μm).
-  - Automatic net-role classification by net name pattern (with manual override in UI and JSON rules).
-  - Never uses a single global trace width for all nets.
-- **Lowest Trace Length & Vias**:
-  - Negotiated-congestion (PathFinder-style) rip-up and reroute loop with strict net ordering (power trunks/short-critical first, diff pairs & impedance-controlled next, general signals after, congestion escalation per iteration).
-  - High via penalty + 0-via enforcement in 1-layer mode.
-  - Post-route octilinear straightening, collinear merging, staircase reduction, and 45° corner chamfering.
-- **Signal Integrity (SI) Verification**:
-  - Impedance accuracy report (target vs achieved `Z0` / `Zdiff`).
-  - Differential pair & matched-group skew report (`mm` and `ps`).
-  - Crosstalk aggressor/victim analysis (parallel-run length & spacing vs `3W` / `5W` rule).
-  - Return-path continuity check across reference copper layers (2L–4L).
-  - Via transition & stub check.
-  - DC resistance & IR drop estimate for power nets.
-  - Full interactive report in UI plus exported Markdown (`.si.md`) and JSON (`.si.json`).
-- **Dual KiCad 10 Integration (Future-Proof for KiCad 11)**:
-  - **IPC API Plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`).
-  - **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`).
-  - **Standalone CLI & GUI** (`python -m ohmies`) operating directly on `.kicad_pcb` files and verifying via `kicad-cli pcb drc`.
+
+### 3.1 Circuit-Aware Auto-Placement (`ohmies/placer.py`, `auto_place_board`)
+- **Outline containment**: every unlocked footprint's world courtyard and pads are kept inside the Edge.Cuts polygon for rectangular, chained-segment, arc, circular, chamfered, and L-shaped outlines, with the configured edge margin (`_fp_inside_edge`, `_clamp_to_board`).
+- **Real courtyards**: asymmetric `F.CrtYd` / `B.CrtYd` bounds, so pin-1-origin headers and modules do not overlap courtyards or merge drill holes (`_sync_fp_courtyard`, `_drill_or_pad_conflict`).
+- **Functional floorplanning**: connectors are assigned to perimeter edges from the netlist and ordered along each edge by the pins they connect to; protection devices sit beside their connector; the regulator sits beside the power input; switching inductors sit beside the regulator; bulk caps sit beside the power stage; crystals and their load caps sit against the clock pins; decoupling caps are paired one-to-one with IC power pins, nearest first, with the loop inductance of each pair reported (`estimate_loop_inductance_nh`); switches move to an accessible edge; LEDs sit near their driver; remaining passives land at net-weighted centroids.
+- **Multi-objective refine**: weighted HPWL with clock, high-speed, analog, power, and ground weights (`compute_hpwl`), ratsnest crossing count (`_count_ratsnest_crossings`), a four-orientation search per footprint (`_optimize_rotation_for_hpwl`), and a deterministic annealing pass (`_anneal_refine`, fixed seed) over moves, rotations, and same-size swaps. Every accepted move must stay legal: inside the outline, no courtyard overlap, no drill conflict.
+- **Keepouts**: footprint-owned keepout polygons (for example RF antenna zones) are transformed rigidly with their footprint (`_sync_owned_keepouts`); board-level `no_footprints` / `no_pads` keepouts act as locked obstacles.
+- **Legalization and grid**: escalating legalization passes (`_legalize_overlaps`), an edge-margin relaxation that only runs when the full margin cannot fit, a final 0.25 mm manufacturing grid snap, and residual overlap, drill-conflict, and outside-edge counts reported in `PlacementStats`.
+
+### 3.2 Board-Adaptive Rules (`ohmies/adaptive_advisor.py`, `profile_board`)
+The advisor measures the board it is handed: area, pad count and pad density, minimum pad pitch between different-net pads, SMD ratio, highest net voltage, and whether the design is mixed-signal, high-speed, or switching. From that profile it selects:
+- IPC-7351B courtyard density tier and margin,
+- routing grid from 0.10 mm at fine pitch or extreme density up to 0.175 mm on roomy through-hole boards,
+- IPC-2221B clearance for the highest rail,
+- via cost (raised on high-speed boards, 999 on a 1-layer board),
+- SI weight and rip-up budget,
+- a layer-count advisory when a 4-layer stackup would serve the density better.
+
+Every decision is reported with the measurement behind it.
+
+### 3.3 Layer Support (1L–4L)
+1-layer (single-sided, 0 vias), 2-layer, 3-layer, and 4-layer boards, with standard Sig–GND–PWR–Sig or custom stackups (`ohmies/stackup.py`).
+
+### 3.4 GPU Acceleration
+- Primary backend: **WebGPU / WGSL compute shaders** (`wgpu`) on the user's GPU (verified on NVIDIA GeForce RTX 5060 via Vulkan/DX12), with no CUDA toolkit install required.
+- Optional CUDA acceleration auto-detect (`cupy` if installed).
+- Vectorized NumPy/SciPy CPU fallback so the router runs on machines without a usable adapter.
+- GPU kernels: parallel clearance/keepout dilation, crosstalk/proximity cost fields, and parallel multi-layer 8-direction (octilinear 45°/90°) wave-propagation distance relaxation.
+
+### 3.5 Impedance Control & Matching
+- Solvers for **microstrip**, **embedded/symmetric stripline**, **coplanar waveguide with ground (CPWG)** (the practical option on 1L and 2L), and **edge-coupled differential** microstrip, stripline, and CPWG.
+- Presets: `50 Ω` single-ended, `75 Ω` single-ended, `90 Ω` USB diff pair, `100 Ω` high-speed diff pair, plus custom target impedance and stackup (`Er`, `H`, copper weight, solder mask).
+- Length matching: trombone meanders added to the shorter side of a differential pair or a matched signal group, within the configured tolerance.
+
+### 3.6 Power vs. Signal Trace Widths
+- **IPC-2221** external/internal conductor sizing from net current (A), allowed temperature rise (`ΔT`), and copper thickness (oz/μm).
+- Net-role classification by net name pattern, with manual override in the UI and in JSON rules (`ohmies/net_classifier.py`, `ohmies/label_spec.json`: 17 label classes feeding 13 wire profiles).
+- No single global trace width for all nets.
+
+### 3.7 Negotiated-Congestion Routing (`ohmies/router.py`)
+- **Net decomposition**: per-net MST connection list, with decoupling-cap connections favoured so their loop stays short; routing tasks ordered by net priority, then by length.
+- **Rip-up and reroute**: each pass routes the full task list; connections that failed are moved to the front of the next pass, and cells near a failed connection take a rising history cost (`_bump_history_near`).
+- **Cost fields**: clearance and keepout block mask, crosstalk proximity penalty scaled by an SI weight that decays over passes so dense boards still reach completion, via cost, and bend cost.
+- **Via behaviour**: strict 0-via on 1 layer. On 2L–4L a pass starts at the configured via cost and drops the penalty to a low value as soon as one connection cannot be routed without a via, then the best-scoring pass is kept.
+- **Rescue and polish**: connections still unrouted after the passes get a tight exact-clearance retry that may join existing same-net copper, then a blocker-drop attempt that rips up one or two blocking connections, routes the failed net, and reroutes the blockers. Afterwards up to 18 via-using or heavily detoured connections are rerouted to cut vias or length.
+- **Octilinear cleanup**: global lookahead shortcutting, double-turn collapse, 90° chamfering, collinear merging, inward pad-escape bridges for border-hugging headers, and H/V discipline that protects inner planes on 3L–4L.
+- **Length matching**: trombone meanders for differential pairs and matched bus groups (see 3.5).
+
+### 3.8 Copper Pour (`ohmies/copper_pour.py`)
+GND and power zone generation for 1L–4L by inward polygon offset with perpendicular miter clamping, inset to the configured edge margin, refilled by KiCad on apply.
+
+### 3.9 Silkscreen (`ohmies/silkscreen.py`)
+- Separate `F.SilkS` and `B.SilkS` collision sets; only through-hole/NPTH holes, vias, and component-forbidding keepouts block both sides.
+- Glyph-aware text bounding boxes, 0.25 mm pad clearance, and hard zero-under-body enforcement, so a reference designator never lands under a soldered part.
+- Constrained-first ordering, owner-clarity scoring, font stepping (for example 1.0 → 0.85 → 0.80 mm), and a Pass-2 swap/relaxation for labels that land dirty or drift from their owner.
+
+### 3.10 Signal Integrity (`ohmies/si_analyzer.py`)
+- Target vs achieved `Z0` / `Zdiff` per net, with deviation past 15% flagged.
+- Differential pair and matched-group skew in `mm` and `ps`.
+- Crosstalk: parallel-run length and minimum edge gap against the net's 3W / 5W spacing multiplier.
+- Return-path continuity against the reference plane layers, including the 1-layer CPWG case.
+- Via count on high-speed nets with an estimated parasitic inductance.
+- DC resistance, current density, and IR drop for power and ground nets, against the IPC-2221 limit.
+- An SI score with warnings and errors, exported as text, Markdown (`.si.md`), and JSON (`.si.json`).
+
+### 3.11 Standards and DFM (`ohmies/standards_engine.py`, `ohmies/jlcpcb.py`, `ohmies/fab_presets.py`)
+- IPC-2221B voltage clearance, IPC-2152 bundle derating, IPC-2141 impedance tolerance, IPC-6012 corner geometry, and IPC-7351B courtyard audit with an overall score.
+- JLCPCB config sets (8 profiles across 1L, 2L 1 oz / 2 oz / 0.8 mm thin, and 4L 7628 / 3313 / 1080 / 7628 2 oz) with a DFM score and cost-tier result.
+- PCBWay config sets (6/6 mil, 2 oz, 4/4 mil fine pitch, 4-layer).
+- A Custom set saved to `~/.ohmies_custom_config.json`.
+
+### 3.12 KiCad Integration
+- **IPC API plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`).
+- **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`).
+- **Standalone CLI and GUI** (`python -m ohmies`): `place`, `route`, `jlc-audit`, `gpu-info`, `gui`, operating on `.kicad_pcb` files directly and verifying through `kicad-cli pcb drc`.
+- Live KiCad edits go through IPC `begin_commit` / `push_commit`, so one `Ctrl+Z` undoes a run.
 
 ## 4. Screens (Interactive wxPython Dialog)
-1. **Stackup & Hardware**: GPU backend indicator & benchmark, layer count (1–4), stackup preset (JLCPCB 1L/2L/4L FR-4, custom), dielectric `Er`/`H`, copper weight, grid resolution, routing effort/rip-up iterations, via rules.
-2. **Net Classes & Rules**: Editable table of every net with auto-detected role (`power`, `ground`, `diff_pair`, `impedance`, `signal`), target current (A), target `Z0` (`Ω`), diff partner, computed width (`mm`), clearance (`mm`), and match group.
-3. **Live Board Preview**: Embedded 2D interactive canvas with zoom/pan, per-layer copper colors, pads, ratsnest, routed traces, vias, and SI hotspot overlay.
-4. **Signal Integrity & DRC Report**: Summary KPIs (completion %, total length, via count, runtime, GPU device, SI score, max skew, max IR drop, crosstalk warnings) plus detailed tables and Export Markdown/JSON buttons.
-5. **Bottom Action Bar**: `Auto-Classify`, `Route Now`, `Re-Analyze SI`, `Run KiCad DRC`, `Apply to KiCad / Save`, and `Close`.
+Four tabs, plus the Full Flow widget on the Board tab.
+
+1. **Board**: priority mode, config set, edge margin, and Allow Vias; a KPI strip (completion, length, vias, SI score, JLCPCB DFM, runtime); layer and overlay toggles; the board canvas with zoom/pan, per-layer copper colours, pads, ratsnest, routed traces, vias, courtyards, and a hover readout; SI Report, KiCad DRC, and Fit buttons; and the two-row Full Flow widget with clickable `01 PLACE`, `02 ROUTE`, `03 POUR`, `04 SILK` stages above `EXECUTE FULL FLOW`.
+2. **Rules**: Full Flow stage toggles (grid snap, copper pour, silkscreen), the auto-detected net summary, Optimize All Rules for JLCPCB, min clearance / power width / signal width steppers, and utilities (Save as Custom, Re-classify Nets, Label Guide, Benchmark GPU).
+3. **Design Data**: `Nets & Wire Classes` (filterable table of net, type, width, clearance, isolation, `Z0`, max vias, standard, notes) and `Component Placement` (ref, value, role, Edge.Cuts state, X, Y, angle, placement reason).
+4. **Audit & Reports**: `JLCPCB DFM` (metric table plus Optimize Rules for JLCPCB and Re-Audit), `Signal Integrity` (report with Export Markdown and Export JSON), and `Standards · DRC` (audit plus Run KiCad DRC).
+
+A persistent footer shows the progress bar and the last action's status line.
 
 ## 5. Data Model
-- Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `StackupLayer`, `Pad`, `Track`, `Via`, `Net`, `NetRule`, `Zone`, `RoutingResult`, `SIReport`.
-- Serialization to/from:
-  - KiCad `.kicad_pcb` S-expressions (standalone headless mode)
-  - KiCad 10 IPC API (`kipy.board_types`)
-  - KiCad 10 SWIG API (`pcbnew`)
+Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `StackupLayer`, `DesignRules`, `NetRule`, `Pad`, `Track`, `Via`, `Zone`, `KeepoutZone`, `CopperPourZone`, `Footprint`, `PlacementStats`, `RoutingStats`, `SIIssue`, `NetSIMetrics`, `SIReport`, plus the `NetRole` and `TraceTopology` enums. Serialization to and from:
+- KiCad `.kicad_pcb` S-expressions (standalone headless mode)
+- KiCad 10 IPC API (`kipy.board_types`)
+- KiCad 10 SWIG API (`pcbnew`)
 
-## 6. Verification Boards
-1. **Simple 1-Layer Board (`test_boards/simple_1layer`)**: Clean single-layer power + LED + regulator + MCU/header demo board demonstrating distinct power vs signal widths, impedance-controlled clock/RF line (CPWG), 0 vias, and 0 DRC errors.
-2. **Complex Hard 1-Layer Board (`test_boards/complex_1layer`)**: Dense planar-routable single-layer board with multi-IC pinout crossings, narrow escape channels, power rail distribution (`VIN`, `5V`, `3V3`, `GND`), matched signal bus, 50 Ω clock/RF trace, and tight obstacles—solvable on 1 layer with 0 vias, designed to stress rip-up/reroute, length minimization, and SI analysis.
-3. **Unit & Multi-layer Tests**: Automated test suite verifying 1L, 2L, 3L, and 4L routing, impedance equations, IPC-2221 sizing, SI checks, GPU shader execution, and `kicad-cli pcb drc`.
+## 6. Verification Boards and Tests
+1. **Simple 1-Layer Board (`test_boards/simple_1layer`)**: single-layer power, LED, regulator, and MCU/header board demonstrating distinct power and signal widths, an impedance-controlled clock/RF line (CPWG), 0 vias, and 0 DRC errors.
+2. **Complex Hard 1-Layer Board (`test_boards/complex_1layer`)**: dense planar-routable single-layer board with multi-IC pinout crossings, narrow escape channels, power rail distribution (`VIN`, `5V`, `3V3`, `GND`), a matched signal bus, a 50 Ω clock/RF trace, and tight obstacles. Designed to stress rip-up/reroute, length minimization, and SI analysis on 1 layer with 0 vias.
+3. **Test suite (`tests/`)**: 33 test functions, 35 collected cases with the 3-layer parametrization, across 11 files. Covers auto-placement and NPTH-safe IC detection, keepout rigid transforms, GPU/CPU parity, impedance solvers, IPC sizing, silkscreen clearance and angle types, config sets, standards audit, and end-to-end routing with `kicad-cli pcb drc`.
 
 ## 7. What Stays Out of Version 1.0
 - Full 3D EM field-solver (FDTD/MoM/FEM) simulation.
-- Blind, buried, and microvia stackup routing (through-hole vias only for 2L–4L).
-- Automated component placement / floorplanning (assumes user-placed footprints).
-- Copper zone polygon pouring engine (tracks/vias only; existing zones respected as references/obstacles).
+- Blind, buried, and microvia stackup routing. Vias are through-hole.
 - Boards with more than 4 copper layers.
-- Cloud routing or remote server execution (100% local GPU execution).
+- Push-and-shove interactive trace editing.
+- BGA escape fanout generation.
+- Interactive length tuning. Meanders are generated automatically.
+- Cloud routing or remote server execution. Everything runs locally.

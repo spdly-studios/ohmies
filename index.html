@@ -236,11 +236,12 @@
                 </svg>
               </div>
               <h3 class="cap-name">Circuit-Aware Auto-Placement</h3>
-              <p class="cap-desc">Pulls every scattered schematic part strictly inside the true Edge.Cuts polygon — arcs, chamfers, and all — while pairing decoupling caps, crystals, connectors, and moving embedded RF keepouts with their parent IC.</p>
+              <p class="cap-desc">Pulls every scattered schematic part strictly inside the true Edge.Cuts polygon, arcs and chamfers included, then builds the floorplan: connectors on the perimeter facing the pins they connect to, the power stage in order, crystals against the clock pins, decoupling caps paired one-to-one with the nearest power pin. A seeded annealer minimises weighted HPWL and ratsnest crossings over four orientations, with legality enforced on every move.</p>
             </div>
             <ul class="cap-specs">
               <li>True Edge.Cuts + asymmetric courtyards · NPTH-safe IC detection</li>
               <li>Owned keepouts transform rigidly with rotated footprints</li>
+              <li>Loop inductance reported per decoupling pair</li>
             </ul>
           </article>
 
@@ -259,11 +260,13 @@
                 </svg>
               </div>
               <h3 class="cap-name">Universal GPU + CPU Routing</h3>
-              <p class="cap-desc">1–4 layer WebGPU/WGSL wave propagation trying every hardware adapter (Vulkan, Metal, D3D12, OpenGL, discrete or integrated), optional CUDA/CuPy, and guaranteed vectorized NumPy CPU fallback.</p>
+              <p class="cap-desc">1–4 layer WebGPU/WGSL wave propagation over every hardware adapter (Vulkan, Metal, D3D12, OpenGL, discrete or integrated), optional CUDA/CuPy, and vectorized NumPy CPU fallback. Negotiated-congestion rip-up and reroute pays a rising history cost on congested cells, plus crosstalk, via, and bend costs.</p>
             </div>
             <ul class="cap-specs">
               <li>45° octilinear, double-turn collapse &amp; inward border escape</li>
               <li>Strict 0-via 1L enforcement · H/V inner plane discipline</li>
+              <li>Trombone meanders for diff pairs &amp; matched buses</li>
+              <li>Board profile sets grid, clearance, via cost &amp; rip-up budget</li>
             </ul>
           </article>
 
@@ -298,7 +301,7 @@
             <div>
               <div class="cap-top"><span class="cap-num">06</span><span class="stamp stamp--green">IMPLEMENTED</span></div>
               <h3 class="cap-name" style="margin-top:1.1rem;">SI, PI &amp; IPC DRC</h3>
-              <p class="cap-desc">Aligned reports for impedance error, delay, skew, 3W/5W crosstalk, IR drop, acute bends, loop inductance, and `kicad-cli` DRC.</p>
+              <p class="cap-desc">Aligned reports for target vs achieved Z0, delay, skew in mm and ps, 3W/5W crosstalk with parallel-run length, return-path continuity, via count with parasitic estimate, IR drop, acute bends, loop inductance, and `kicad-cli` DRC.</p>
             </div>
             <ul class="cap-specs"><li>JLCPCB · PCBWay · Custom</li><li>0.30 / 0.50 mm baseline</li></ul>
           </article>
