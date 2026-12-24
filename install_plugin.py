@@ -65,8 +65,9 @@ def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> t
             shutil.copy2(src, ipc_dst / fname)
     _copy_tree(PROJECT_ROOT / "ohmies", ipc_dst / "ohmies")
     _copy_tree(PROJECT_ROOT / "resources", ipc_dst / "resources")
-    if (PROJECT_ROOT / "docs").exists():
-        _copy_tree(PROJECT_ROOT / "docs", ipc_dst / "docs")
+    guide = PROJECT_ROOT / "net-labels.html"
+    if guide.exists():
+        shutil.copy2(guide, ipc_dst / "net-labels.html")
 
     # Remove any old ViaPath IPC / SWIG plugin folders so KiCad shows only one Ohmies entry
     old_ipc = base / "plugins" / "viapath"

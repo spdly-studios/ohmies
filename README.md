@@ -10,10 +10,10 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 
 | Document | Contents |
 | :--- | :--- |
-| [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) | Installation (Windows/Linux/macOS), CLI reference, design config sets, universal GPU/CPU fallback chain, architecture, and troubleshooting |
-| [docs/labels.html](docs/labels.html) | Interactive web Net Labels Reference (for GitHub Pages / HTTP preview) |
-| [docs/net-labels.html](docs/net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
-| [docs/index.html](docs/index.html) | Project website (deploy via GitHub Pages from `main` / `/docs`) |
+| [DOCUMENTATION.md](DOCUMENTATION.md) | Installation (Windows/Linux/macOS), CLI reference, design config sets, universal GPU/CPU fallback chain, architecture, and troubleshooting |
+| [labels.html](labels.html) | Interactive web Net Labels Reference (for GitHub Pages / HTTP preview) |
+| [net-labels.html](net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
+| [index.html](index.html) | Project website (published by GitHub Pages from `main` / repository root to https://ohmies.spdly.ro.to/) |
 | [SPEC.md](SPEC.md) | Product & technical specification |
 
 ---
@@ -146,14 +146,15 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ├── requirements.txt             # Runtime dependencies
 ├── SPEC.md                      # Product & technical specification
 ├── resources/ohmies_icon.png    # Transparent segmented Omega logo
-├── docs/
-│   ├── index.html               # GitHub Pages landing website
-│   ├── labels.html              # Interactive web Net Labels Reference
-│   ├── net-labels.html          # Offline Net Labels Guide for KiCad plugin
-│   ├── styles.css               # Website stylesheet
-│   ├── app.js                   # Website interactions & GSAP choreography
-│   ├── DOCUMENTATION.md         # Full install, CLI, presets & architecture docs
-│   └── assets/                  # Transparent logo, screenshots & label_spec.json
+├── index.html                   # GitHub Pages landing website (site root)
+├── labels.html                  # Interactive web Net Labels Reference
+├── net-labels.html              # Offline Net Labels Guide for KiCad plugin
+├── styles.css                   # Website stylesheet
+├── app.js                       # Website interactions & GSAP choreography
+├── DOCUMENTATION.md             # Full install, CLI, presets & architecture docs
+├── CNAME                        # GitHub Pages custom domain (ohmies.spdly.ro.to)
+├── .nojekyll                    # Serve the site as-is, no Jekyll build
+├── assets/                      # Transparent logo, screenshots & label_spec.json
 ├── ohmies/
 │   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui)
 │   ├── models.py                # Decoupled BoardModel, Pad, Footprint, Track, Via

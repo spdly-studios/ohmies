@@ -3,14 +3,177 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="refresh" content="0; url=docs/labels.html">
   <title>Net Labels Reference — Ohmies</title>
-  <link rel="icon" type="image/png" href="docs/assets/ohmies-logo.png">
-  <script>
-    window.location.replace("docs/labels.html" + window.location.hash);
-  </script>
+  <meta name="description" content="Complete interactive reference for Ohmies semantic net labels, trace widths, impedance targets, isolation rules, and placement guidance.">
+  <link rel="canonical" href="https://ohmies.spdly.ro.to/labels.html">
+  <link rel="icon" type="image/png" href="assets/ohmies-logo.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
 </head>
-<body style="background:#0B0B0B;color:#F5EDE3;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;">
-  <a href="docs/labels.html" style="color:#FF7A00;font-weight:700;">Open Ohmies Net Labels Reference ↗</a>
+<body>
+  <a class="skip-link" href="#labels-grid">Skip to net labels</a>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <header class="site-nav" aria-label="Primary navigation">
+    <a class="nav-brand" href="index.html">
+      <img src="assets/ohmies-logo.png" alt="Ohmies logo" width="32" height="32">
+      <span>
+        <span class="nav-brand-name">OHMIES</span>
+        <span class="nav-brand-tag">RESISTANCE IS FUTILE</span>
+      </span>
+    </a>
+
+    <nav class="nav-links" aria-label="Sections">
+      <a href="index.html#problem">Problem</a>
+      <a href="index.html#capabilities">Capabilities</a>
+      <a href="index.html#performance">Performance</a>
+      <a href="index.html#software">Software</a>
+      <a href="index.html#open-source">Open Source</a>
+      <a href="labels.html" class="is-current">Net Labels</a>
+    </nav>
+
+    <a class="btn btn--primary nav-cta" href="index.html#open-source">Install</a>
+  </header>
+
+  <main>
+    <section class="labels-hero halftone-bg">
+      <div class="labels-inner">
+        <span class="eyebrow">Reference · Schema v2</span>
+        <h1 class="labels-title display">NET <span>LABELS</span></h1>
+        <p style="max-width:680px; color:var(--cream-dim); font-size:1.06rem; margin:0;">
+          Name your nets cleanly and Ohmies classifies widths, clearances, impedance targets, isolation multipliers, via limits, and placement priority automatically.
+          This web reference is separate from the offline KiCad plugin guide.
+        </p>
+        <div class="labels-defaults" id="labels-defaults">
+          <span class="stamp stamp--solid">Signal 0.30 mm</span>
+          <span class="stamp stamp--solid">Power 0.50 mm</span>
+          <span class="stamp stamp--copper">Clearance 0.20 mm</span>
+          <span class="stamp stamp--green">Edge Margin 2.00 mm</span>
+          <span class="stamp">Via 0.30 / 0.60 mm</span>
+          <span class="stamp">Silk ≥0.80 / 0.15 mm</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="labels-toolbar">
+      <input type="search" id="labels-search" class="labels-search" placeholder="Search prefix, alias, net class, or rule…" aria-label="Search net labels">
+      <div class="filter-chips" id="filter-chips" role="group" aria-label="Filter by category"></div>
+    </div>
+
+    <section class="labels-grid-wrap">
+      <div class="lbl-count" id="lbl-count">Loading net classes…</div>
+      <div class="labels-grid" id="labels-grid"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>OHMIES · RESISTANCE IS FUTILE · NET LABELS REFERENCE</span>
+    <div class="footer-links">
+      <a href="index.html">Back to Ohmies</a>
+      <a href="index.html#open-source">Install</a>
+      <a href="assets/label_spec.json">Raw JSON Spec</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const searchEl = document.getElementById("labels-search");
+      const chipsEl = document.getElementById("filter-chips");
+      const gridEl = document.getElementById("labels-grid");
+      const countEl = document.getElementById("lbl-count");
+
+      let allLabels = [];
+      let activeCat = "All";
+
+      const CAT_COLOR = {
+        "Ground": "stamp--green",
+        "Power": "stamp--solid",
+        "Differential": "stamp--copper",
+        "RF & Clock": "stamp--cream",
+        "Analog": "stamp",
+        "Buses": "stamp",
+        "Signal": "stamp"
+      };
+
+      function esc(s) {
+        return String(s || "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[c]));
+      }
+
+      function renderChips() {
+        const cats = ["All", ...Array.from(new Set(allLabels.map((l) => l.category)))];
+        chipsEl.innerHTML = cats.map((c) =>
+          `<button type="button" class="filter-chip ${c === activeCat ? "is-active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`
+        ).join("");
+        chipsEl.querySelectorAll(".filter-chip").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeCat = btn.dataset.cat;
+            renderChips();
+            renderGrid();
+          });
+        });
+      }
+
+      function renderGrid() {
+        const q = (searchEl.value || "").trim().toLowerCase();
+        const filtered = allLabels.filter((l) => {
+          if (activeCat !== "All" && l.category !== activeCat) return false;
+          if (!q) return true;
+          const hay = [
+            l.category, l.prefix, l.profile, l.width_rule, l.impedance,
+            l.use_where, l.placement_hint,
+            ...(l.examples || []), ...(l.legacy_aliases || [])
+          ].join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+
+        countEl.textContent = `Showing ${filtered.length} of ${allLabels.length} semantic net classes`;
+        if (!filtered.length) {
+          gridEl.innerHTML = `<div class="lbl-card"><p class="lbl-desc">No net classes match "${esc(q)}".</p></div>`;
+          return;
+        }
+
+        gridEl.innerHTML = filtered.map((l) => {
+          const badgeCls = CAT_COLOR[l.category] || "stamp";
+          const aliases = (l.legacy_aliases || []).slice(0, 8).map((a) => `<span class="lbl-tag">${esc(a)}</span>`).join("");
+          const ex = (l.examples || []).map((e) => `<span class="lbl-tag" style="color:var(--cream); border-color:var(--line-strong);">${esc(e)}</span>`).join("");
+          return `
+            <article class="lbl-card">
+              <div class="lbl-card-top">
+                <span class="lbl-prefix">${esc(l.prefix)}</span>
+                <span class="stamp ${badgeCls}">${esc(l.category)}</span>
+              </div>
+              <div class="lbl-meta">
+                <div><strong>Width Rule</strong>${esc(l.width_rule)}</div>
+                <div><strong>Impedance</strong>${esc(l.impedance || "—")}</div>
+                <div><strong>Isolation</strong>${esc(l.isolation || "—")}</div>
+                <div><strong>Max Vias</strong>${esc(l.max_vias)}</div>
+              </div>
+              <p class="lbl-desc">${esc(l.use_where)}</p>
+              <p class="lbl-hint"><strong>Placement:</strong> ${esc(l.placement_hint)}</p>
+              <div class="lbl-tags">${ex}${aliases}</div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      searchEl.addEventListener("input", renderGrid);
+
+      fetch("assets/label_spec.json")
+        .then((r) => r.json())
+        .then((data) => {
+          allLabels = Array.isArray(data.labels) ? data.labels : [];
+          renderChips();
+          renderGrid();
+        })
+        .catch(() => {
+          countEl.textContent = "Could not load assets/label_spec.json (serve via HTTP or GitHub Pages).";
+        });
+    })();
+  </script>
 </body>
 </html>

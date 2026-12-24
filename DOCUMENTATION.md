@@ -41,7 +41,7 @@ cd <REPO_DIR>
 
 What `install_plugin.py` does:
 1. Installs the IPC API plugin into `<KICAD_USER_DIR>/plugins/ohmies`.
-2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `docs/`.
+2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `net-labels.html`.
 3. Removes legacy plugin directories (`plugins/viapath`, `scripting/plugins/viapath`, `scripting/plugins/viapath_swig`, `scripting/plugins/ohmies`, `scripting/plugins/ohmies_swig`) so KiCad shows a single **Ohmies** entry.
 
 Enable in KiCad 10:
@@ -148,14 +148,16 @@ All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) u
 
 ## 6. GitHub Pages Website
 
-Static site files live in `<REPO_DIR>/docs/`:
+The site is served from the repository root, so `https://ohmies.spdly.ro.to/` is the site itself, with no `/docs/` path:
 - `index.html` — main landing page (no build step required)
 - `labels.html` — interactive web Net Labels Reference backed by `assets/label_spec.json`
 - `net-labels.html` — offline plugin guide (separate from the website's `labels.html`)
+- `CNAME` — the custom domain, `ohmies.spdly.ro.to`
+- `.nojekyll` — tells Pages to serve the files as-is instead of running Jekyll
 
 To publish:
-1. Commit and push `docs/`, `docs/CNAME`, `docs/.nojekyll`, and `.github/workflows/pages.yml` to `main`.
-2. In GitHub **Settings → Pages**, choose **GitHub Actions** (or **Deploy from a branch → `main` / `/docs`**) and verify custom domain `ohmies.spdly.ro.to`.
+1. Commit and push to `main`. GitHub Pages builds from `main` / repository root; there is no separate site workflow.
+2. In GitHub **Settings → Pages**, the source is **Deploy from a branch → `main` / `/`** and the custom domain is `ohmies.spdly.ro.to`; enable **Enforce HTTPS** once the certificate for the hostname has been issued.
 
 ---
 

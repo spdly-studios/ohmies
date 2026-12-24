@@ -13,7 +13,7 @@ from pathlib import Path
 from .design_rules_db import WIRE_PROFILES
 
 SPEC_PATH = Path(__file__).resolve().parent / "label_spec.json"
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "docs" / "net-labels.html"
+DEFAULT_OUT = Path(__file__).resolve().parent.parent / "net-labels.html"
 
 
 def load_label_spec(path: Path = SPEC_PATH) -> dict:

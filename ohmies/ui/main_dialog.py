@@ -1250,7 +1250,7 @@ class OhmiesDialog(wx.Dialog):
         self.lbl_status.SetLabel(f"KiCad DRC: {n_viols} violation(s), {n_unconn} unconnected.")
 
     def _on_open_label_guide(self, evt) -> None:
-        guide = Path(__file__).resolve().parent.parent.parent / "docs" / "net-labels.html"
+        guide = Path(__file__).resolve().parent.parent.parent / "net-labels.html"
         if not guide.exists():
             from ..generate_label_guide import generate_html
             generate_html(out_path=guide)
