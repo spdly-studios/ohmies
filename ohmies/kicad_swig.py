@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: GPL-3.0-or-later
 # GPL because it imports pcbnew, the KiCad module, which is GPL-3.0-or-later code.
 

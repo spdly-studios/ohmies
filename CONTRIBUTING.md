@@ -9,7 +9,7 @@ A contribution is any code, test, documentation, data table or other change you 
 By sending a contribution you agree that:
 
 1. You own it, or you have the right to license it.
-2. You license it to spdly-studios on a perpetual, worldwide, royalty-free, irrevocable basis, including the right to relicense it, sublicense it and license it commercially.
+2. You license it to Shivaprasad V on a perpetual, worldwide, royalty-free, irrevocable basis, including the right to relicense it, sublicense it and license it commercially.
 3. It becomes part of Ohmies and is covered by the Ohmies Licence for everyone else, on the same terms as the rest of the code.
 
 Point 2 is what lets this project take outside work while staying non-commercial. Without it a patch could not be relicensed, and the two positions cannot both hold. If you do not agree to it, open an issue instead of a pull request.
@@ -36,7 +36,7 @@ You keep no other rights over the contribution once it is merged.
 Every Python file starts with these two lines:
 
 ```python
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: LicenseRef-Ohmies-1.0
 ```
 

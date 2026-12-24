@@ -116,8 +116,8 @@ Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `Stackup
 
 ## 8. Licence
 
-Ohmies is source-available, not open source. It is published so it can be read, run for personal non-commercial work, and changed privately. Commercial use, repurposing any part of it, and redistributing it or a changed version are not allowed, and public writing about it must credit Ohmies and spdly-studios. The full terms are in `LICENCE`.
+Ohmies is source-available, not open source. It is published so it can be read, run for personal non-commercial work, and changed privately. Commercial use, repurposing any part of it, and redistributing it or a changed version are not allowed, and public writing about it must credit Ohmies and Shivaprasad V. The full terms are in `LICENCE`.
 
 Every file is covered by the Ohmies Licence 1.0 (`SPDX-License-Identifier: LicenseRef-Ohmies-1.0`) except `ohmies/kicad_swig.py`, which imports `pcbnew`, the GPL-3.0-or-later KiCad Python module, and is licensed GPL-3.0-or-later (`SPDX-License-Identifier: GPL-3.0-or-later`).
 
-Contributions are licensed to spdly-studios so they can be relicensed, including commercially; `CONTRIBUTING.md` states the terms.
+Contributions are licensed to Shivaprasad V so they can be relicensed, including commercially; `CONTRIBUTING.md` states the terms.

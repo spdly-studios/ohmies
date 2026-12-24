@@ -200,8 +200,8 @@ Ohmies is source-available under the Ohmies Licence 1.0 ([LICENCE](LICENCE)). It
 
 - Personal, non-commercial use, reading the source, and private changes are allowed.
 - Commercial use, repurposing any part of it in another project, and redistributing it or a changed version are not.
-- Public writing about Ohmies must credit Ohmies and spdly-studios.
-- Contributions are licensed to spdly-studios so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Public writing about Ohmies must credit Ohmies and Shivaprasad V.
+- Contributions are licensed to Shivaprasad V so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and carries a GPL SPDX header. Every other file carries `SPDX-License-Identifier: LicenseRef-Ohmies-1.0`.
 

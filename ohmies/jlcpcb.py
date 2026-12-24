@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: LicenseRef-Ohmies-1.0
 
 """JLCPCB manufacturing capabilities, impedance stackups, and cost-tier DFM auditor.

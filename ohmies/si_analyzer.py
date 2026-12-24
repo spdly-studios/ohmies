@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: LicenseRef-Ohmies-1.0
 
 """Signal Integrity (SI) and Power Integrity (PI) analyzer for Ohmies."""

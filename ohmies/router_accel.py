@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: LicenseRef-Ohmies-1.0
 
 """Multi-core + GPU-accelerated routing engine upgrades for Ohmies.

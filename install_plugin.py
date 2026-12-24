@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 spdly-studios
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
 # SPDX-License-Identifier: LicenseRef-Ohmies-1.0
 
 """Install Ohmies as both a KiCad 10/11 IPC API plugin AND legacy SWIG ActionPlugin."""
