@@ -198,3 +198,61 @@ Manager so a user does not run an installer at all.
 
 **Done when.** The plugin loads on KiCad 9 and 10, and a clean install through the plugin manager
 needs no terminal.
+
+---
+
+## 11. A cost model that stops preferring vias to the other layer — TODO (medium)
+
+**Today.** The layer is already in the search, so this does not need a new search space and nobody
+should re-open that: `dist_init` is `(nz, ny, nx)` (`ohmies/router.py:710`), a path is a list of
+`(layer, y, x)` cells (`ohmies/router.py:746`, `_backtrack` at `ohmies/router.py:767`), the source
+is seeded on every layer a pad exists on (`_pad_cells`, `ohmies/router.py:478`), a via is an edge
+inside the same relaxation (`ohmies/gpu_backend.py:696-701` on CPU, `ohmies/gpu_backend.py:126-141`
+in the shader) and blocked cells are per layer (`ohmies/router_accel.py:129-132`). Both layers are
+explored from the first step.
+
+The shape that looks like "route on one layer, then via out and back" comes from four cost terms,
+not from the search:
+
+* **Direction penalty, applied everywhere.** Every layer charges 1.28 per step for travel in its
+  non-preferred direction (`ohmies/router.py:250-259`, applied at `ohmies/gpu_backend.py:667-682`).
+  It is set on every board; only the plane protection is gated on three or more layers
+  (`ohmies/router.py:264-265`). On two layers there is no plane to protect, so the penalty buys
+  nothing there and charges a horizontal run moved to B.Cu 28% of its length.
+* **A hand-laddered via price.** `via_cost_cells = via_cost / step * 0.125`
+  (`ohmies/router.py:724`), so `DesignRules.via_cost = 26` prices one via at 3.25 mm of trace, and
+  the ladder drops it to 6.0, 0.75 mm, as soon as any connection needs a via
+  (`ohmies/router.py:1238`, `ohmies/router.py:1264-1277`), then re-routes at 8.0 in polish
+  (`ohmies/router.py:1396`) and 4.0 in rescue. A via pair therefore costs 1.5 mm of trace while
+  moving a 28 mm horizontal run to the other layer costs about 7.9 mm, so bypassing wins by about
+  five to one.
+* **No whole-trace comparison.** One search per connection fixes the layer mix. Nothing ever prices
+  "the whole trace on the other layer, no vias" against "mixed, two vias". The polish pass
+  (`ohmies/router.py:1371-1400`) re-runs the same search at a fixed via price, so it cannot see a
+  zero-via route that is a little longer.
+* **The congestion term is zeros.** `congestion = np.zeros_like(proximity)` with `cong_weight=0.0`
+  (`ohmies/router.py:698`, `ohmies/router.py:705`), so that term in the cost is dead; only the
+  rip-up history field adds anything, and it is zero on pass 0. The run also labels pass 0
+  "no-via first" (`ohmies/router.py:1216`) while it routes with vias at 26.
+
+**Evidence.** `make_synthetic_multilayer_board(2)`, six nets, 0.25 mm grid, CPU backend: 6/6
+routed, 10 vias, 182.6 mm. The same board with `allow_vias=False`: 6/6 routed, 0 vias, 242.0 mm, so
+no via was needed to finish. VCC, two through-hole pads, came out F.Cu -> via -> B.Cu -> via -> F.Cu
+at 33.80 mm, and the identical call on the identical copper state with vias disabled gives one
+B.Cu run at 33.80 mm: same length, two vias for nothing. At polish time VCC sat at one via and
+33.80 mm while a zero-via B.Cu route of 36.83 mm existed and was never compared. Neutralising the
+direction penalty takes the run from 10 vias to 4; holding the via price at 26 throughout takes it
+to 7; both, 4. A four-layer board goes from 9 vias to 6 with the penalty neutralised.
+
+**Build.** Charge the direction penalty only where a plane justifies it, and stop expressing a via
+as a scalar that four places in one run each set by hand. Then give each connection an explicit
+choice between the whole trace on each available layer and a mixed-layer route, preferring the
+single-layer route when it is no worse by more than a stated tolerance, and decide the winner on
+length and via count instead of on a price. Either compute the congestion term from the proximity
+and history fields already present, or remove it.
+
+**Done when.** On the synthetic two-layer board a through-hole connection whose whole trace fits on
+one layer comes back with no vias at the same length or close to it; the via count no longer depends
+on which pass a connection happened to be routed in; the four-layer board keeps its plane
+discipline; and a test asserts that no routed connection uses a via pair that returns to the layer
+it left when a single-layer route of equal length exists.
