@@ -130,6 +130,9 @@ class DesignRules:
     # Route the second side of a differential pair beside the first at the gap the
     # impedance solver chose, instead of routing it independently and adding meanders.
     enable_diff_pair_coupling: bool = True
+    # Compare the whole-trace-on-one-layer routes against the mixed-layer route when a
+    # connection is about to commit, and keep a single-layer route when it costs no length.
+    commit_layer_choice: bool = True
 
 
 @dataclass

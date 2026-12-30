@@ -44,6 +44,15 @@ from .models import (
 )
 
 
+# A single-layer route is kept when it is within this fraction of the shortest valid
+# candidate, because a via pair costs the fab and the return path more than that much extra
+# trace. 0.0 removes a via only when it bought no length at all.
+LAYER_CHOICE_LENGTH_TOLERANCE = 0.0
+# Rank that marks the mixed-layer candidate; single-layer candidates carry their layer index,
+# so a tie between the two goes to the route that stays on one layer.
+LAYER_CHOICE_MIXED_RANK = 99
+
+
 @dataclass
 class RoutedConnection:
     net_name: str
@@ -631,6 +640,7 @@ class OhmiesRouter:
         via_cost_override: Optional[float] = None,
         tight: bool = False,
         connect_existing_net: bool = False,
+        layer_only: Optional[int] = None,
     ) -> Optional[RoutedConnection]:
         nid = self._net_id(net_name)
         width_mm, clearance_mm = self._trace_width_and_clearance(rule, tight=tight)
@@ -641,6 +651,10 @@ class OhmiesRouter:
 
         src_cells = self._pad_cells(pad_a)
         dst_cells = self._pad_cells(pad_b)
+        if layer_only is not None:
+            dst_cells = [c for c in dst_cells if c[0] == layer_only]
+            if not dst_cells:
+                return None
         escape_r = 2 if tight else 1
         # Compute real pad-edge distances so pads sitting right on the border margin
         # (e.g. d_edge = 2.00 mm) can ALWAYS escape INWARD into the board without getting bricked!
@@ -718,6 +732,10 @@ class OhmiesRouter:
                 dist_init[net_mask] = 0.0
         for z, gy, gx in src_cells:
             dist_init[z, gy, gx] = 0.0
+        if layer_only is not None:
+            # Pin the search to one layer: no source anywhere else, and no via edges.
+            dist_init[:layer_only] = inf
+            dist_init[layer_only + 1 :] = inf
 
         # Scale via cost relative to grid step (honors adaptive-via escalation)
         base_via_cost = self.rules.via_cost if via_cost_override is None else via_cost_override
@@ -726,7 +744,7 @@ class OhmiesRouter:
             dist_init=dist_init,
             cost_grid=cost_grid,
             blocked=blocked,
-            allow_vias=self.allow_vias,
+            allow_vias=self.allow_vias and layer_only is None,
             via_cost=via_cost_cells,
             dir_penalties=self._dir_pen,
             grid_step_mm=self.step,
@@ -743,7 +761,13 @@ class OhmiesRouter:
         if best_dst is None or best_val >= 1e20:
             return None
 
-        path_cells = self._backtrack(dist_field, blocked, best_dst, via_cost_cells)
+        path_cells = self._backtrack(
+            dist_field,
+            blocked,
+            best_dst,
+            via_cost_cells,
+            allow_vias=self.allow_vias and layer_only is None,
+        )
         if not path_cells or len(path_cells) < 2:
             return None
 
@@ -764,14 +788,87 @@ class OhmiesRouter:
             grid_cells=path_cells,
         )
 
+    def _route_commit(
+        self,
+        net_name: str,
+        pad_a: Pad,
+        pad_b: Pad,
+        copper_grid: np.ndarray,
+        rule: NetRule,
+        **kwargs,
+    ) -> Optional[RoutedConnection]:
+        """Route one connection for commit, choosing its layer mix before the copper lands.
+
+        The search on its own will route most of a trace on one layer and jump the blocked
+        stretch on the other, because a via pair is cheap next to moving a whole run across.
+        So the same connection is also routed with the search pinned to each single layer,
+        and the candidates are compared here, at commit time, before later nets take the
+        corridor that a single-layer route needs.
+        """
+        if not self.rules.commit_layer_choice:
+            return self._route_single_connection(
+                net_name=net_name, pad_a=pad_a, pad_b=pad_b, copper_grid=copper_grid, rule=rule, **kwargs
+            )
+
+        candidates: List[Tuple[int, Optional[RoutedConnection]]] = [
+            (
+                LAYER_CHOICE_MIXED_RANK,
+                self._route_single_connection(
+                    net_name=net_name, pad_a=pad_a, pad_b=pad_b, copper_grid=copper_grid, rule=rule, **kwargs
+                ),
+            )
+        ]
+        if self.allow_vias and self.nz > 1:
+            for z in range(self.nz):
+                candidates.append(
+                    (
+                        z,
+                        self._route_single_connection(
+                            net_name=net_name,
+                            pad_a=pad_a,
+                            pad_b=pad_b,
+                            copper_grid=copper_grid,
+                            rule=rule,
+                            layer_only=z,
+                            **kwargs,
+                        ),
+                    )
+                )
+        return self._choose_commit_candidate(candidates)
+
+    def _choose_commit_candidate(
+        self, candidates: List[Tuple[int, Optional[RoutedConnection]]]
+    ) -> Optional[RoutedConnection]:
+        """Keep a single-layer route when it costs no length, otherwise keep the shortest.
+
+        Every candidate came out of the same clearance-legal search, so rule compliance is
+        equal between them and the choice is length and vias. A candidate within
+        LAYER_CHOICE_LENGTH_TOLERANCE of the shortest valid one counts as the same length;
+        among those the fewest vias wins, then the shortest, then the lowest layer index, so
+        one board always gives one answer.
+        """
+
+        def _length(conn: RoutedConnection) -> float:
+            return sum(t.length_mm for t in conn.tracks)
+
+        valid = [(rank, conn) for rank, conn in candidates if conn is not None]
+        if not valid:
+            return None
+        shortest = min(_length(conn) for _, conn in valid)
+        limit = shortest * (1.0 + max(0.0, LAYER_CHOICE_LENGTH_TOLERANCE)) + 1e-6
+        near = [(rank, conn) for rank, conn in valid if _length(conn) <= limit]
+        return min(near, key=lambda rc: (len(rc[1].vias), _length(rc[1]), rc[0]))[1]
+
     def _backtrack(
         self,
         dist_field: np.ndarray,
         blocked: np.ndarray,
         dst: Tuple[int, int, int],
         via_cost_cells: float,
+        allow_vias: Optional[bool] = None,
     ) -> List[Tuple[int, int, int]]:
         cur = dst
+        use_vias = self.allow_vias if allow_vias is None else bool(allow_vias)
         path = [cur]
         visited = {cur}
         max_steps = self.nx * self.ny * self.nz
@@ -822,7 +919,7 @@ class OhmiesRouter:
                         best_n = (z, ny, nx)
                         best_dir = (dx, dy)
 
-            if self.allow_vias:
+            if use_vias:
                 for dz in (-1, 1):
                     nz = z + dz
                     if (
@@ -1252,7 +1349,7 @@ class OhmiesRouter:
                     if conn is None:
                         stats.diff_pairs_fallback += 1
                 if conn is None:
-                    conn = self._route_single_connection(
+                    conn = self._route_commit(
                         net_name=net_name, pad_a=pa, pad_b=pb,
                         copper_grid=copper_grid, rule=rule,
                         hist_weight=hist_w, si_weight=si_w,
@@ -1264,7 +1361,7 @@ class OhmiesRouter:
                 if conn is None and self.allow_vias and not via_unlocked:
                     via_unlocked = True
                     cur_via_cost = 6.0
-                    conn = self._route_single_connection(
+                    conn = self._route_commit(
                         net_name=net_name, pad_a=pa, pad_b=pb,
                         copper_grid=copper_grid, rule=rule,
                         hist_weight=hist_w, si_weight=si_w,
