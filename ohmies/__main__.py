@@ -97,6 +97,18 @@ def _cmd_gui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_view3d(args: argparse.Namespace) -> int:
+    import wx
+    from .ui.viewer3d_window import Ohmies3DWindow
+
+    app = wx.App(False)
+    in_path = Path(args.input) if args.input else None
+    win = Ohmies3DWindow(None, board_path=in_path)
+    win.Show()
+    app.MainLoop()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ohmies", description="Ohmies GPU-accelerated PCB router for KiCad 10")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -131,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
     p_gui = sub.add_parser("gui", help="Open interactive Ohmies wxPython dialog on a .kicad_pcb file")
     p_gui.add_argument("input")
     p_gui.set_defaults(func=_cmd_gui)
+
+    p_v3d = sub.add_parser("view3d", help="Open standalone Ohmies 3D RT GPU path-tracing viewer")
+    p_v3d.add_argument("input", nargs="?", default=None)
+    p_v3d.set_defaults(func=_cmd_view3d)
 
     def _cmd_jlc_audit(args: argparse.Namespace) -> int:
         board = load_kicad_pcb(args.input)

@@ -375,4 +375,32 @@ def register_action_plugin() -> None:
             dlg.ShowModal()
             dlg.Destroy()
 
+    class Ohmies3DActionPlugin(pcbnew.ActionPlugin):
+        def defaults(self):
+            self.name = "Ohmies 3D RT"
+            self.category = "3D Viewer"
+            self.description = "Ohmies 3D RT — Progressive GPU Path-Traced 3D PCB Viewer"
+            self.show_toolbar_button = True
+            icon_path = Path(__file__).resolve().parent.parent / "resources" / "ohmies_3d_icon.png"
+            if icon_path.exists():
+                self.icon_file_name = str(icon_path)
+
+        def Run(self):
+            import wx
+            from .ui.viewer3d_window import Ohmies3DWindow
+
+            pboard = pcbnew.GetBoard()
+            fname = str(pboard.GetFileName()) if pboard.GetFileName() else None
+            board_model = read_board_via_swig(pboard)
+
+            def reload_swig():
+                pb = pcbnew.GetBoard()
+                fn = str(pb.GetFileName()) if pb.GetFileName() else None
+                return (Path(fn) if fn else None), read_board_via_swig(pb)
+
+            parent = wx.GetTopLevelWindows()[0] if wx.GetTopLevelWindows() else None
+            win = Ohmies3DWindow(parent, board_path=fname, board_model=board_model, reload_callback=reload_swig)
+            win.Show()
+
     OhmiesActionPlugin().register()
+    Ohmies3DActionPlugin().register()

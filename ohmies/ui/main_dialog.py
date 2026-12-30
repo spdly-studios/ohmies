@@ -108,9 +108,22 @@ class OhmiesDialog(wx.Dialog):
             parent,
             title="Ohmies — Resistance is Futile",
             size=(1280, 820),
-            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MAXIMIZE_BOX,
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MAXIMIZE_BOX | wx.MINIMIZE_BOX,
         )
-        self.SetMinSize((960, 620))
+        min_w, min_h = 820, 540
+        self.SetMinSize((min_w, min_h))
+        init_w, init_h = 1280, 820
+        try:
+            idx = wx.Display.GetFromWindow(self)
+            if idx == wx.NOT_FOUND:
+                idx = 0
+            area = wx.Display(idx).GetClientArea()
+            if area.width > 0 and area.height > 0:
+                init_w = min(init_w, max(min_w, int(area.width * 0.94)))
+                init_h = min(init_h, max(min_h, int(area.height * 0.92)))
+        except Exception:
+            pass
+        self.SetSize((init_w, init_h))
         self.SetBackgroundColour(BG_APP)
         enable_dark_titlebar(self)
 
@@ -154,12 +167,20 @@ class OhmiesDialog(wx.Dialog):
         self._build_ui()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Bind(wx.EVT_SIZE, self._on_dialog_size)
+        self.Bind(wx.EVT_MAXIMIZE, lambda e: (e.Skip(), wx.CallAfter(self._on_after_window_state)))
         self.Centre()
 
         threading.Thread(target=self._bootstrap_async, daemon=True).start()
 
-    def _on_dialog_size(self, evt: wx.SizeEvent) -> None:
+    def _on_after_window_state(self) -> None:
+        if not self or self.IsBeingDeleted() or self.IsIconized():
+            return
+        self.Layout()
         self._autosize_visible_grids()
+
+    def _on_dialog_size(self, evt: wx.SizeEvent) -> None:
+        if not self.IsIconized():
+            wx.CallAfter(self._on_after_window_state)
         evt.Skip()
 
     def _bootstrap_async(self) -> None:
@@ -269,9 +290,10 @@ class OhmiesDialog(wx.Dialog):
             f"{self.board.name}  ·  {self.board.width_mm:.1f} × {self.board.height_mm:.1f} mm ({outline_tag})"
             f"  ·  {self.stackup.layer_count}L  ·  {len(self.board.routable_nets())} nets"
         )
-        lbl_meta = wx.StaticText(topbar, label=meta)
+        lbl_meta = wx.StaticText(topbar, label=meta, style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
         lbl_meta.SetFont(ui_font(8))
         lbl_meta.SetForegroundColour(TEXT_SECONDARY if self.board.has_real_outline else ACCENT_AMBER)
+        lbl_meta.SetMinSize((60, -1))
 
         self.btn_apply = PillButton(topbar, label="Apply to KiCad", variant="cyan", min_width=116, height=30)
         self.btn_close = PillButton(topbar, label="Close", min_width=64, height=30)
@@ -339,9 +361,9 @@ class OhmiesDialog(wx.Dialog):
         page.SetBackgroundColour(BG_APP)
         s = wx.BoxSizer(wx.VERTICAL)
 
-        # Quick-config bar right on main Board page (priority, layers, 2mm edge, no-via!)
+        # Quick-config bar right on main Board page (wraps cleanly on narrow windows!)
         qcard = CardPanel(page, padding=8, bg_outside=BG_APP)
-        qrow = wx.BoxSizer(wx.HORIZONTAL)
+        qrow = wx.WrapSizer(wx.HORIZONTAL)
 
         lbl_qp = wx.StaticText(qcard, label="PRIORITY")
         lbl_qp.SetFont(ui_font(7, bold=True))
@@ -366,7 +388,7 @@ class OhmiesDialog(wx.Dialog):
             on_change=lambda idx: self._on_config_set_changed(),
             height=26,
         )
-        self.choice_jlc.SetMinSize((250, 26))
+        self.choice_jlc.SetMinSize((210, 26))
 
         lbl_qe = wx.StaticText(qcard, label="EDGE (mm)")
         lbl_qe.SetFont(ui_font(7, bold=True))
@@ -383,13 +405,13 @@ class OhmiesDialog(wx.Dialog):
         )
         self.chip_vias.Enable(self.stackup.layer_count > 1)
 
-        qrow.Add(lbl_qp, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
-        qrow.Add(self.choice_mode, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 14)
-        qrow.Add(lbl_ql, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
-        qrow.Add(self.choice_jlc, 1, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 14)
-        qrow.Add(lbl_qe, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
-        qrow.Add(self.spin_edge, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 12)
-        qrow.Add(self.chip_vias, 0, wx.ALIGN_CENTER_VERTICAL)
+        qrow.Add(lbl_qp, 0, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 4)
+        qrow.Add(self.choice_mode, 0, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 8)
+        qrow.Add(lbl_ql, 0, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 4)
+        qrow.Add(self.choice_jlc, 1, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 8)
+        qrow.Add(lbl_qe, 0, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 4)
+        qrow.Add(self.spin_edge, 0, wx.RIGHT | wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 8)
+        qrow.Add(self.chip_vias, 0, wx.TOP | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 4)
         qcard.add(qrow, 0, wx.EXPAND)
         s.Add(qcard, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
 
@@ -406,8 +428,8 @@ class OhmiesDialog(wx.Dialog):
             krow.Add(k, 1, wx.EXPAND | (wx.RIGHT if i < 5 else 0), 8)
         s.Add(krow, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
-        # Layer & overlay chip bar
-        lbar = wx.BoxSizer(wx.HORIZONTAL)
+        # Layer & overlay chip bar (wraps cleanly so SI/DRC/Fit never crop off-screen)
+        lbar = wx.WrapSizer(wx.HORIZONTAL)
         self.layer_chips = {}
         for lname in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
             chip = DarkToggleChip(
@@ -419,35 +441,34 @@ class OhmiesDialog(wx.Dialog):
             )
             chip.SetToolTip(f"{friendly_layer_name(lname)} copper layer ({lname})")
             self.layer_chips[lname] = chip
-            lbar.Add(chip, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 5)
+            lbar.Add(chip, 0, wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
 
         sep = wx.Panel(page, size=(1, 16))
         sep.SetBackgroundColour(BORDER)
-        lbar.Add(sep, 0, wx.LEFT | wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 6)
+        lbar.Add(sep, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
 
         self.chip_rats = DarkToggleChip(page, "Rats", checked=True, on_toggle=lambda v: self.canvas.set_ratsnest_visible(v))
         self.chip_crtyd = DarkToggleChip(page, "CrtYd", checked=True, on_toggle=lambda v: self.canvas.set_courtyards_visible(v))
         chip_jlc = DarkToggleChip(page, "JLC Safe", checked=True, dot_color=ACCENT_PRIMARY, on_toggle=lambda v: self.canvas.set_jlc_safe_visible(v))
         chip_refs = DarkToggleChip(page, "Refs", checked=True, on_toggle=lambda v: self.canvas.set_labels_visible(v))
         for ch in (self.chip_rats, self.chip_crtyd, chip_jlc, chip_refs):
-            lbar.Add(ch, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 5)
+            lbar.Add(ch, 0, wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
 
-        lbar.AddStretchSpacer()
-        self.lbl_hover = wx.StaticText(page, label="", size=(240, -1), style=wx.ALIGN_RIGHT | wx.ST_NO_AUTORESIZE)
+        self.lbl_hover = wx.StaticText(page, label="", size=(160, -1), style=wx.ALIGN_RIGHT | wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
         self.lbl_hover.SetFont(ui_font(8, mono=True))
         self.lbl_hover.SetForegroundColour(ACCENT_CYAN)
-        lbar.Add(self.lbl_hover, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 8)
+        lbar.Add(self.lbl_hover, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 6)
 
-        self.btn_si = PillButton(page, label="SI Report", min_width=74, height=24)
-        self.btn_drc = PillButton(page, label="KiCad DRC", min_width=82, height=24)
+        self.btn_si = PillButton(page, label="SI Report", min_width=72, height=24)
+        self.btn_drc = PillButton(page, label="KiCad DRC", min_width=80, height=24)
         btn_fit = PillButton(page, label="Fit", min_width=44, height=24)
         self.btn_si.Bind(wx.EVT_BUTTON, self._on_analyze_si)
         self.btn_drc.Bind(wx.EVT_BUTTON, self._on_run_drc)
         btn_fit.Bind(wx.EVT_BUTTON, lambda e: self.canvas.zoom_fit())
-        lbar.Add(self.btn_si, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 5)
-        lbar.Add(self.btn_drc, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 5)
-        lbar.Add(btn_fit, 0, wx.ALIGN_CENTER_VERTICAL)
-        s.Add(lbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        lbar.Add(self.btn_si, 0, wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
+        lbar.Add(self.btn_drc, 0, wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
+        lbar.Add(btn_fit, 0, wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 5)
+        s.Add(lbar, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
         # Full-space Hero PCB Canvas
         cborder = wx.Panel(page)
@@ -479,9 +500,11 @@ class OhmiesDialog(wx.Dialog):
         elif idx == 3:
             self._on_place_silk(None)
 
-    # ── Page 1: Setup & Rules (roomy 2-column cards — zero squishing!) ─
+    # ── Page 1: Setup & Rules (scrollable 2-column cards — zero cropping!) ─
     def _build_setup_page(self, parent: wx.Window) -> wx.Panel:
-        page = wx.Panel(parent)
+        page = wx.ScrolledWindow(parent, style=wx.VSCROLL)
+        page.ShowScrollbars(wx.SHOW_SB_NEVER, wx.SHOW_SB_DEFAULT)
+        page.SetScrollRate(0, 14)
         page.SetBackgroundColour(BG_APP)
         outer = wx.BoxSizer(wx.VERTICAL)
         cols = wx.BoxSizer(wx.HORIZONTAL)
@@ -499,13 +522,13 @@ class OhmiesDialog(wx.Dialog):
         card_fab.add(lbl_note, 0, wx.BOTTOM, 14)
 
         card_fab.add(self._sec(card_fab, "FULL FLOW STAGES"), 0, wx.BOTTOM, 8)
-        tgrid = wx.GridSizer(rows=1, cols=3, vgap=8, hgap=8)
+        tgrid = wx.WrapSizer(wx.HORIZONTAL)
         self.chip_snap = DarkToggleChip(card_fab, "Snap 0.25 mm Grid", checked=True, height=32)
         self.chip_pour = DarkToggleChip(card_fab, "Copper Pour", checked=True, dot_color=ACCENT_PRIMARY, height=32)
         self.chip_silk = DarkToggleChip(card_fab, "Silkscreen", checked=True, height=32)
         for ch in (self.chip_snap, self.chip_pour, self.chip_silk):
-            tgrid.Add(ch, 1, wx.EXPAND)
-        card_fab.add(tgrid, 0, wx.EXPAND | wx.BOTTOM, 18)
+            tgrid.Add(ch, 0, wx.RIGHT | wx.BOTTOM, 8)
+        card_fab.add(tgrid, 0, wx.EXPAND | wx.BOTTOM, 14)
 
         card_fab.add(self._sec(card_fab, "AUTO-DETECTED NET SUMMARY"), 0, wx.BOTTOM, 6)
         self.lbl_auto_summary = wx.StaticText(card_fab, label="Analyzing nets…")
@@ -557,7 +580,7 @@ class OhmiesDialog(wx.Dialog):
         card_geo.add(ggrid, 0, wx.EXPAND | wx.BOTTOM, 22)
 
         card_geo.add(self._sec(card_geo, "UTILITIES"), 0, wx.BOTTOM, 8)
-        urow = wx.BoxSizer(wx.HORIZONTAL)
+        urow = wx.WrapSizer(wx.HORIZONTAL)
         self.btn_save_custom = PillButton(card_geo, label="Save as Custom", variant="primary", min_width=122, height=30)
         self.btn_reclassify = PillButton(card_geo, label="Re-classify Nets", min_width=122, height=30)
         self.btn_labels = PillButton(card_geo, label="Label Guide", min_width=98, height=30)
@@ -566,11 +589,11 @@ class OhmiesDialog(wx.Dialog):
         self.btn_reclassify.Bind(wx.EVT_BUTTON, self._on_reclassify)
         self.btn_labels.Bind(wx.EVT_BUTTON, self._on_open_label_guide)
         self.btn_bench.Bind(wx.EVT_BUTTON, self._on_benchmark_gpu)
-        urow.Add(self.btn_save_custom, 0, wx.RIGHT, 8)
-        urow.Add(self.btn_reclassify, 0, wx.RIGHT, 8)
-        urow.Add(self.btn_labels, 0, wx.RIGHT, 8)
-        urow.Add(self.btn_bench, 0)
-        card_geo.add(urow, 0)
+        urow.Add(self.btn_save_custom, 0, wx.RIGHT | wx.BOTTOM, 8)
+        urow.Add(self.btn_reclassify, 0, wx.RIGHT | wx.BOTTOM, 8)
+        urow.Add(self.btn_labels, 0, wx.RIGHT | wx.BOTTOM, 8)
+        urow.Add(self.btn_bench, 0, wx.BOTTOM, 8)
+        card_geo.add(urow, 0, wx.EXPAND)
 
         cols.Add(card_fab, 1, wx.EXPAND | wx.RIGHT, 12)
         cols.Add(card_geo, 1, wx.EXPAND)
@@ -578,6 +601,7 @@ class OhmiesDialog(wx.Dialog):
         outer.AddStretchSpacer()
 
         page.SetSizer(outer)
+        page.FitInside()
         return page
 
     # ── Page 2: Nets & Placement (full-height clean tables!) ───────────

@@ -65,7 +65,7 @@ class BoardPreviewCanvas(wx.Panel):
         super().__init__(parent, style=wx.FULL_REPAINT_ON_RESIZE | wx.BORDER_NONE)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetBackgroundColour(BG_CANVAS)
-        self.SetMinSize((520, 320))
+        self.SetMinSize((320, 200))
 
         self.board: Optional[BoardModel] = board
         self.hover_callback = hover_callback
@@ -82,6 +82,7 @@ class BoardPreviewCanvas(wx.Panel):
         self.pan_x = 0.0
         self.pan_y = 0.0
         self._needs_fit = True
+        self._auto_fit = True
         self._dragging = False
         self._last_pos = wx.Point(0, 0)
         self._hovered_net: Optional[str] = None
@@ -104,7 +105,7 @@ class BoardPreviewCanvas(wx.Panel):
 
     def _on_size(self, evt: wx.SizeEvent) -> None:
         w, h = self.GetClientSize()
-        if self._needs_fit and w >= 60 and h >= 60:
+        if (self._needs_fit or self._auto_fit) and w >= 60 and h >= 60:
             self._apply_fit(w, h)
         self.Refresh(False)
         evt.Skip()
@@ -185,7 +186,7 @@ class BoardPreviewCanvas(wx.Panel):
         x0, y0, x1, y1 = self._content_bounds()
         bw = max(1.0, x1 - x0)
         bh = max(1.0, y1 - y0)
-        pad = 54.0
+        pad = min(54.0, max(16.0, min(w, h) * 0.12))
         self.zoom = max(0.5, min((w - pad * 2) / bw, (h - pad * 2) / bh))
         cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
         self.pan_x = w * 0.5 - cx * self.zoom
@@ -193,6 +194,7 @@ class BoardPreviewCanvas(wx.Panel):
         self._needs_fit = False
 
     def zoom_fit(self) -> None:
+        self._auto_fit = True
         w, h = self.GetClientSize()
         if w >= 60 and h >= 60:
             self._apply_fit(w, h)
@@ -207,6 +209,7 @@ class BoardPreviewCanvas(wx.Panel):
         return ((sx - self.pan_x) / max(0.01, self.zoom), (sy - self.pan_y) / max(0.01, self.zoom))
 
     def _on_wheel(self, evt: wx.MouseEvent) -> None:
+        self._auto_fit = False
         factor = 1.20 if evt.GetWheelRotation() > 0 else (1.0 / 1.20)
         mx, my = evt.GetX(), evt.GetY()
         wx_mm, wy_mm = self._to_world(mx, my)
@@ -230,6 +233,7 @@ class BoardPreviewCanvas(wx.Panel):
     def _on_motion(self, evt: wx.MouseEvent) -> None:
         pos = evt.GetPosition()
         if self._dragging:
+            self._auto_fit = False
             self.pan_x += pos.x - self._last_pos.x
             self.pan_y += pos.y - self._last_pos.y
             self._last_pos = pos

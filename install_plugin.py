@@ -44,6 +44,32 @@ def generate_icon(out_path: Path) -> None:
     img.save(out_path)
 
 
+def generate_3d_icon(out_path: Path) -> None:
+    """Generate a distinct 3D raytraced PCB icon matching Ohmies' dark/copper/teal palette."""
+    from PIL import Image, ImageDraw
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGBA", (128, 128), (18, 24, 38, 255))
+    draw = ImageDraw.Draw(img)
+    # Rounded border (copper accent distinguishes 3D RT from router icon)
+    draw.rounded_rectangle([4, 4, 123, 123], radius=22, outline=(255, 122, 0, 255), width=6)
+    # Isometric PCB slab faces
+    top = [(64, 44), (108, 66), (64, 88), (20, 66)]
+    left = [(20, 66), (64, 88), (64, 102), (20, 80)]
+    right = [(64, 88), (108, 66), (108, 80), (64, 102)]
+    draw.polygon(left, fill=(38, 118, 92, 255))
+    draw.polygon(right, fill=(24, 78, 62, 255))
+    draw.polygon(top, fill=(44, 152, 112, 255), outline=(72, 219, 178, 255))
+    # Gold ENIG pad + copper trace on top face
+    draw.polygon([(46, 65), (64, 56), (82, 65), (64, 74)], fill=(255, 196, 61, 255))
+    # Incoming ray beam + reflected specular spark
+    draw.line([(26, 20), (64, 64)], fill=(255, 224, 130, 255), width=5)
+    draw.line([(64, 64), (102, 24)], fill=(56, 189, 248, 255), width=5)
+    draw.ellipse([18, 14, 34, 30], fill=(255, 196, 61, 255))
+    draw.ellipse([57, 57, 71, 71], fill=(255, 255, 255, 255))
+    img.save(out_path)
+
+
 def _copy_tree(src: Path, dst: Path) -> None:
     if dst.exists():
         shutil.rmtree(dst)
@@ -55,11 +81,14 @@ def install(kicad_user_dir: Path | None = None, include_swig: bool = False) -> t
     icon_path = PROJECT_ROOT / "resources" / "ohmies_icon.png"
     if not icon_path.exists():
         generate_icon(icon_path)
+    icon_3d_path = PROJECT_ROOT / "resources" / "ohmies_3d_icon.png"
+    if not icon_3d_path.exists():
+        generate_3d_icon(icon_3d_path)
 
     # 1. Modern KiCad 10/11 IPC API plugin (single primary installation)
     ipc_dst = base / "plugins" / "ohmies"
     ipc_dst.mkdir(parents=True, exist_ok=True)
-    for fname in ("plugin.json", "ipc_entry.py", "requirements.txt", "README.md"):
+    for fname in ("plugin.json", "ipc_entry.py", "ipc_entry_3d.py", "requirements.txt", "README.md"):
         src = PROJECT_ROOT / fname
         if src.exists():
             shutil.copy2(src, ipc_dst / fname)

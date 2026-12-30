@@ -16,6 +16,16 @@
       "entrypoint": "ipc_entry.py",
       "icons-light": ["resources/ohmies_icon.png"],
       "icons-dark": ["resources/ohmies_icon.png"]
+    },
+    {
+      "identifier": "open_viewer_3d",
+      "name": "Ohmies 3D RT",
+      "description": "Ohmies 3D RT — Progressive GPU Path-Traced 3D PCB Viewer",
+      "show-button": true,
+      "scopes": ["pcb"],
+      "entrypoint": "ipc_entry_3d.py",
+      "icons-light": ["resources/ohmies_3d_icon.png"],
+      "icons-dark": ["resources/ohmies_3d_icon.png"]
     }
   ]
 }
