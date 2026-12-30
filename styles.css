@@ -926,7 +926,7 @@ a {
 .flow-step--cta strong, .flow-step--cta span { color: var(--void); }
 
 /* =====================================================================
-   06 — OPEN SOURCE
+   06 — SOURCE & LICENCE
    ===================================================================== */
 .opensource {
   background: var(--cream);
@@ -1092,7 +1092,7 @@ a {
 }
 
 /* =====================================================================
-   NET LABELS PAGE (docs/labels.html)
+   NET LABELS PAGE (labels.html)
    ===================================================================== */
 .labels-hero {
   padding: 6.5rem clamp(1rem, 4vw, 3.5rem) 2.5rem;

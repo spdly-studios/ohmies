@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Ohmies dark precision EDA design tokens & owner-drawn widgets.
 
 Palette: Void #0B0B0B · Panel #151820 · Cream #F5EDE3 · Copper #FF7A00

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Tests for JLCPCB optimization, DFM cost-tier audit, and true Edge.Cuts polygon containment."""
 
 from ohmies.copper_pour import generate_copper_pours

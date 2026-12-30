@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Tests for intelligent silkscreen placement and end-to-end PCB design flow."""
 
 from ohmies.models import BoardModel, DesignRules, Footprint, Pad

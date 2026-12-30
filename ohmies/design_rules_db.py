@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Comprehensive PCB Design Guidelines & Rules Knowledge Base for Ohmies.
 
 Encodes industry-standard engineering rules (IPC-2221, IPC-2141, IPC-2152,

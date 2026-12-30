@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Adaptive Board-Profiling Brain for Ohmies.
 
 Analyzes the actual electrical, thermal, geometric, and manufacturing nature of

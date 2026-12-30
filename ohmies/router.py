@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Professional GPU-accelerated 1-4 layer PCB router guided by engineering rules.
 
 Features:

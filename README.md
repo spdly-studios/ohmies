@@ -1,8 +1,10 @@
 # Ohmies — Resistance is Futile
 
-> Open-source, GPU-accelerated PCB auto-placement, 1–4 layer routing, silkscreen, SI/PI, and DFM studio for **KiCad 10**
+> Source-available, GPU-accelerated PCB auto-placement, 1–4 layer routing, silkscreen, SI/PI, and DFM studio for **KiCad 10**
 
 Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and via standalone CLI/GUI): **circuit-aware placement, universal GPU/CPU routing, copper pouring, collision-free silkscreen, controlled impedance, signal/power integrity analysis, IPC standards audits, and JLCPCB / PCBWay / Custom DFM configs**.
+
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. You may read it, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor. One file, `ohmies/kicad_swig.py`, is licensed GPL-3.0-or-later because it imports KiCad's `pcbnew`. The terms are in [LICENCE](LICENCE).
 
 ---
 
@@ -10,11 +12,13 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 
 | Document | Contents |
 | :--- | :--- |
-| [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md) | Installation (Windows/Linux/macOS), CLI reference, design config sets, universal GPU/CPU fallback chain, architecture, and troubleshooting |
-| [docs/labels.html](docs/labels.html) | Interactive web Net Labels Reference (for GitHub Pages / HTTP preview) |
-| [docs/net-labels.html](docs/net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
-| [docs/index.html](docs/index.html) | Project website (deploy via GitHub Pages from `main` / `/docs`) |
+| [DOCUMENTATION.md](DOCUMENTATION.md) | Installation (Windows/Linux/macOS), CLI reference, design config sets, universal GPU/CPU fallback chain, architecture, and troubleshooting |
+| [labels.html](labels.html) | Interactive web Net Labels Reference (for GitHub Pages / HTTP preview) |
+| [net-labels.html](net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
+| [index.html](index.html) | Project website (published by GitHub Pages from `main` / repository root to https://ohmies.spdly.ro.to/) |
 | [SPEC.md](SPEC.md) | Product & technical specification |
+| [LICENCE](LICENCE) | PolyForm Noncommercial License 1.0.0 (source-available, not open source) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | What a contribution means, and how to send one |
 
 ---
 
@@ -23,7 +27,8 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 ### 1. Circuit-Aware Auto-Placement (`ohmies/placer.py`)
 - **True `Edge.Cuts` polygon containment**: Handles rectangles, chained segments, arcs, circles, and chamfered/L-shaped polygons so every unlocked footprint stays strictly inside your configured edge margin.
 - **Exact asymmetric courtyards**: Uses real KiCad `F.CrtYd` / `B.CrtYd` bounds to prevent overlapping courtyards and merged drill holes.
-- **Functional floorplanning**: Netlist-driven edge connectors, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), 1-to-1 decoupling caps, crystals/load caps, and deterministic simulated-annealing polish.
+- **Functional floorplanning**: Netlist-driven edge connectors ordered by the pins they connect to, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), crystals/load caps against the clock pins, and 1-to-1 decoupling caps that report the loop inductance of each pair in nH.
+- **Multi-objective refine**: weighted HPWL (clock 3.0, high-speed 2.4, analog 1.8, power 1.5, ground 0.8) plus ratsnest crossings, a four-orientation search per footprint, and a deterministic annealing pass over moves, rotations, and same-size swaps (`compute_hpwl`, `_anneal_refine`, `_optimize_rotation_for_hpwl`). Every accepted move stays inside Edge.Cuts with no courtyard overlap and no drill conflict.
 - **Rigid keepout synchronization**: Footprint-embedded keepout polygons (e.g., ESP32 RF antenna zones) move and rotate rigidly with their parent footprint during placement, preview, routing, pouring, and silkscreen.
 
 ### 2. Universal GPU + CPU 1–4 Layer Router (`ohmies/router.py`, `ohmies/gpu_backend.py`)
@@ -32,6 +37,8 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
   2. **CUDA (`cupy`)** — optional fallback if installed and no WebGPU adapter initializes.
   3. **Vectorized NumPy CPU fallback** — guaranteed universal on Windows, Linux, and macOS (x86/ARM) with zero GPU drivers required.
 - **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes, H/V discipline protecting inner planes on 3L–4L, and strict **0-via enforcement in 1L mode**.
+- **Cost fields per expansion**: clearance/keepout block mask, crosstalk proximity field scaled by an SI weight that decays across passes, via cost, and bend cost. Connections that fail a pass move to the front of the next one and raise the history cost around them.
+- **Length matching**: trombone meanders on the shorter side of differential pairs and matched bus groups, within the configured tolerance.
 - **Clean 45° geometry**: Bend-aware backtracking, full-span octilinear shortcutting, iterative double-turn collapse, chamfering, and collinear merging.
 
 ### 3. Design Config Sets (`ohmies/fab_presets.py`, `ohmies/jlcpcb.py`)
@@ -40,7 +47,7 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 | Family | Presets | Key Defaults |
 | :--- | :--- | :--- |
 | **Custom** | `Custom (0.30mm Sig / 0.50mm Pwr)` (default) | `0.30 mm` signal · `0.50 mm` power · `0.20 mm` clearance · `2.00 mm` edge — live-editable and saved via **Save as Custom** (`~/.ohmies_custom_config.json`) |
-| **Adaptive** | `Adaptive Auto (Smart IPC + DFM)` | Auto-tunes widths, clearance, via cost, and density from board profile |
+| **Adaptive** | `Adaptive Auto (Smart IPC + DFM)` | Profiles area, pad density, minimum pad pitch, SMD ratio, highest rail, and mixed-signal/high-speed/switching content, then sets the routing grid (0.10–0.175 mm), IPC-2221B clearance, via cost, rip-up budget, and IPC-7351B density tier |
 | **JLCPCB Set** | `1L_STD_1OZ`, `2L_STD_1OZ`, `2L_STD_2OZ`, `2L_THIN_08`, `4L_7628_1OZ`, `4L_3313_1OZ`, `4L_1080_1OZ`, `4L_7628_2OZ` | Zero-fee standard tolerances, controlled-impedance stackups, and `0–100` cost-tier auditor (`Standard ($2 Promo)`, `Standard`, `Extra Fee`, `CAM Fail`) |
 | **PCBWay Set** | `PCBW_2L_1OZ` (6/6 mil), `PCBW_2L_2OZ` (2 oz), `PCBW_2L_ADV` (4/4 mil), `PCBW_4L_STD` | Real PCBWay trace/space, via, and stackup limits |
 
@@ -56,7 +63,7 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 ### 5. Impedance, SI/PI & IPC Standards
 - **Net classification** (`ohmies/net_classifier.py`, `ohmies/label_spec.json`): 17 semantic net classes feeding 13 engineering wire profiles.
 - **Impedance solvers** (`ohmies/impedance.py`): Microstrip, stripline, elliptic-integral CPWG, and edge-coupled differential pairs (`50 Ω`, `75 Ω`, `90 Ω`, `100 Ω`, `120 Ω`).
-- **SI/PI analyzer** (`ohmies/si_analyzer.py`) & **IPC standards engine** (`ohmies/standards_engine.py`): Aligned plain-text reports, Markdown/JSON exports, IPC-2221B voltage clearance, IPC-2152 thermal derating, IPC-2141 Z0 tolerance, IPC-6012 corner geometry, IPC-7351B courtyards, loop inductance estimates, and one-click `kicad-cli` DRC.
+- **SI/PI analyzer** (`ohmies/si_analyzer.py`) & **IPC standards engine** (`ohmies/standards_engine.py`): Aligned plain-text reports, Markdown/JSON exports, target vs achieved `Z0`/`Zdiff`, skew in mm and ps, 3W/5W crosstalk with parallel-run length and edge gap, return-path continuity, via count with parasitic estimate, IR drop and current density, IPC-2221B voltage clearance, IPC-2152 thermal derating, IPC-2141 Z0 tolerance, IPC-6012 corner geometry, IPC-7351B courtyards, loop inductance estimates, and one-click `kicad-cli` DRC.
 
 ### 6. Dark Studio UI (`ohmies/ui/`)
 - **Ohmies Palette**: Void `#0B0B0B`, Panel `#151820`, Cream `#F5EDE3`, Copper `#FF7A00` — with green for success/`PASS`, red for errors/`FAIL`, and blue/cyan for layer visualization.
@@ -146,14 +153,17 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ├── requirements.txt             # Runtime dependencies
 ├── SPEC.md                      # Product & technical specification
 ├── resources/ohmies_icon.png    # Transparent segmented Omega logo
-├── docs/
-│   ├── index.html               # GitHub Pages landing website
-│   ├── labels.html              # Interactive web Net Labels Reference
-│   ├── net-labels.html          # Offline Net Labels Guide for KiCad plugin
-│   ├── styles.css               # Website stylesheet
-│   ├── app.js                   # Website interactions & GSAP choreography
-│   ├── DOCUMENTATION.md         # Full install, CLI, presets & architecture docs
-│   └── assets/                  # Transparent logo, screenshots & label_spec.json
+├── index.html                   # GitHub Pages landing website (site root)
+├── labels.html                  # Interactive web Net Labels Reference
+├── net-labels.html              # Offline Net Labels Guide for KiCad plugin
+├── styles.css                   # Website stylesheet
+├── app.js                       # Website interactions & GSAP choreography
+├── DOCUMENTATION.md             # Full install, CLI, presets & architecture docs
+├── LICENCE                      # PolyForm Noncommercial License 1.0.0
+├── CONTRIBUTING.md              # Contribution terms and pull request rules
+├── CNAME                        # GitHub Pages custom domain (ohmies.spdly.ro.to)
+├── .nojekyll                    # Serve the site as-is, no Jekyll build
+├── assets/                      # Transparent logo, screenshots & label_spec.json
 ├── ohmies/
 │   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui)
 │   ├── models.py                # Decoupled BoardModel, Pad, Footprint, Track, Via
@@ -174,7 +184,7 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 │   ├── standards_engine.py      # IPC-2221B / 2152 / 2141 / 6012 / 7351B audit
 │   ├── adaptive_advisor.py      # Density/congestion profiler & rule adapter
 │   ├── kicad_ipc.py             # KiCad 10/11 IPC API adapter (kipy)
-│   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew)
+│   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew); GPL-3.0-or-later
 │   ├── kicad_sexpr.py           # Headless .kicad_pcb S-expression reader/writer
 │   ├── label_spec.json          # 17-class net-label specification (schema v2)
 │   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
@@ -184,6 +194,16 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 
 ---
 
-## License
+## Licence
 
-MIT — see [pyproject.toml](pyproject.toml).
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0 ([LICENCE](LICENCE)). It is not open source.
+
+- Noncommercial use is allowed: personal use, study, hobby projects, and use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions.
+- You may change the software and share copies of it, provided the licence terms travel with every copy.
+- Commercial use needs a separate licence from the licensor, Shivaprasad V.
+- Contributions are accepted under the same terms and are licensed to Shivaprasad V so they can be relicensed, including commercially; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Credit is required when you redistribute: the LICENCE carries `Required Notice: Copyright Shivaprasad V (2026)`, and the licence's Notices clause obliges anyone who passes on a copy to carry that notice with it. When you write about Ohmies, name Ohmies and Shivaprasad V.
+
+`ohmies/kicad_swig.py` is the one exception. It imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so that file is licensed GPL-3.0-or-later and carries a GPL SPDX header. Every other file carries `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`.
+
+The package metadata names the same licence: `license = {text = "PolyForm-Noncommercial-1.0.0"}` in [pyproject.toml](pyproject.toml) and `"license": "PolyForm-Noncommercial-1.0.0"` in [plugin.json](plugin.json).

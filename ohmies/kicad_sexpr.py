@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Headless KiCad 10 (.kicad_pcb) S-expression reader and writer.
 
 Zero dependency on `pcbnew` or `kipy`, enabling standalone CLI routing,

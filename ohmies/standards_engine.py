@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Executable PCB Engineering Standards & Compliance Engine for Ohmies.
 
 Implements quantitative checks and live rules from:

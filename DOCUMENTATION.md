@@ -41,7 +41,7 @@ cd <REPO_DIR>
 
 What `install_plugin.py` does:
 1. Installs the IPC API plugin into `<KICAD_USER_DIR>/plugins/ohmies`.
-2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `docs/`.
+2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `net-labels.html`.
 3. Removes legacy plugin directories (`plugins/viapath`, `scripting/plugins/viapath`, `scripting/plugins/viapath_swig`, `scripting/plugins/ohmies`, `scripting/plugins/ohmies_swig`) so KiCad shows a single **Ohmies** entry.
 
 Enable in KiCad 10:
@@ -81,7 +81,7 @@ To force CPU mode on a routing run, pass `--cpu` to `ohmies route`.
 Presets live in `ohmies/fab_presets.py` and are selectable from **CONFIG SET** on the **Board** tab:
 
 - **Custom (`CUSTOM_03_05`)** — default baseline (`0.30 mm` signal, `0.50 mm` power, `0.20 mm` clearance, `2.00 mm` edge margin). Edit steppers on the **Board** or **Rules** tab and click **Save as Custom** to persist to `~/.ohmies_custom_config.json`.
-- **Adaptive (`ADAPTIVE_AUTO`)** — dynamically adapts widths, clearances, via cost, and routing grid from pad density, voltage, current, and layer count.
+- **Adaptive (`ADAPTIVE_AUTO`)** — `ohmies/adaptive_advisor.py` profiles the open board and adapts the rules from the measurement: area, pad count and density, minimum pad pitch between different-net pads, SMD ratio, highest net voltage, and whether the design is mixed-signal, high-speed, or switching. It then sets the routing grid (0.10 mm at fine pitch or extreme density up to 0.175 mm on roomy through-hole boards), IPC-2221B clearance for the highest rail, via cost (raised on high-speed boards, 999 on 1 layer), and the rip-up budget, and reports the IPC-7351B density tier and courtyard margin. Each decision is printed with the measurement behind it, so the values are auditable rather than hidden.
 - **JLCPCB Set (`JLC_*`)** — 8 profiles across 1L, 2L (1 oz / 2 oz / 0.8 mm thin), and 4L (`7628`, `3313`, `1080`, `7628 2 oz`). Includes `0–100` DFM scoring and cost-tier classification.
 - **PCBWay Set (`PCBW_*`)** — `PCBW_2L_1OZ` (6/6 mil), `PCBW_2L_2OZ` (2 oz), `PCBW_2L_ADV` (4/4 mil fine pitch), and `PCBW_4L_STD` (4-layer).
 
@@ -144,18 +144,39 @@ Headless S-expr      ─┘         │
 
 All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) use IPC `begin_commit` / `push_commit` so edits are cleanly undoable with `Ctrl+Z`.
 
+### Placement engine (`ohmies/placer.py`)
+
+`auto_place_board` runs a fixed sequence, so a placement can be explained after the fact:
+
+1. Footprints outside Edge.Cuts are pulled inside; every unlocked footprint is clamped to the edge margin.
+2. The largest non-regulator IC becomes the `anchor_ic` and is centred. NPTH-only parts and single-pad `H`/`MH` references are treated as mounting holes and locked.
+3. Connectors are assigned to perimeter edges from the netlist and ordered along each edge by the pins they connect to, so ratsnest wires run parallel with few crossings.
+4. Protection devices go beside their connector, the regulator beside the power input, switching inductors beside the regulator, bulk caps beside the power stage.
+5. Crystals are placed against the clock pins, then their load caps beside the crystal.
+6. Decoupling caps are paired one-to-one with IC power pins (main IC first, then sensor ICs, then regulators), each reporting its distance and loop inductance in nH.
+7. Switches move to an accessible edge; LEDs sit near their driver; remaining passives land at net-weighted centroids.
+8. Legalization resolves overlaps, drill conflicts, and out-of-outline parts, relaxing the edge margin only if the full margin cannot fit.
+9. A seeded annealing pass minimises weighted HPWL plus ratsnest crossings through moves, 90° rotations, and same-size swaps, with legality checked on every candidate.
+10. A four-orientation search per footprint, a 0.25 mm grid snap, and a rigid transform of footprint-owned keepouts finish the pass. `PlacementStats` reports what is left: overlaps, drill conflicts, and out-of-outline parts.
+
+### Routing engine (`ohmies/router.py`)
+
+Each net is decomposed into an MST connection list, with decoupling-cap connections favoured so their loop stays short. Tasks are ordered by net priority, then length. Every pass routes the full task list against a fresh copper grid: the wave expansion pays the clearance/keepout block mask, a crosstalk proximity field scaled by an SI weight that decays across passes, the via cost, and the bend cost. Connections that fail are moved to the front of the next pass and raise the history cost around them, which pushes later passes to route around the congested area instead of through it. On 2L–4L a pass starts at the configured via cost and drops it to a low value as soon as one connection cannot be routed without a via. Whatever is still unrouted then gets a rescue phase: a tight exact-clearance retry that may join existing same-net copper, then a blocker-drop attempt that rips up one or two blocking connections, routes the failed net, and reroutes the blockers. A final polish reroutes up to 18 via-using or heavily detoured connections to cut vias or length. The best pass by (routed connections, fewest vias, shortest length) is kept, then geometry is cleaned to octilinear segments and meanders are added to short sides of differential pairs and matched groups.
+
 ---
 
 ## 6. GitHub Pages Website
 
-Static site files live in `<REPO_DIR>/docs/`:
+The site is served from the repository root, so `https://ohmies.spdly.ro.to/` is the site itself, with no `/docs/` path:
 - `index.html` — main landing page (no build step required)
 - `labels.html` — interactive web Net Labels Reference backed by `assets/label_spec.json`
 - `net-labels.html` — offline plugin guide (separate from the website's `labels.html`)
+- `CNAME` — the custom domain, `ohmies.spdly.ro.to`
+- `.nojekyll` — tells Pages to serve the files as-is instead of running Jekyll
 
 To publish:
-1. Commit and push `docs/`, `docs/CNAME`, `docs/.nojekyll`, and `.github/workflows/pages.yml` to `main`.
-2. In GitHub **Settings → Pages**, choose **GitHub Actions** (or **Deploy from a branch → `main` / `/docs`**) and verify custom domain `ohmies.spdly.ro.to`.
+1. Commit and push to `main`. GitHub Pages builds from `main` / repository root; there is no separate site workflow.
+2. In GitHub **Settings → Pages**, the source is **Deploy from a branch → `main` / `/`** and the custom domain is `ohmies.spdly.ro.to`; enable **Enforce HTTPS** once the certificate for the hostname has been issued.
 
 ---
 
@@ -166,3 +187,16 @@ To publish:
 - **`kicad-cli` DRC unavailable**: Ensure KiCad's `bin` directory is on your system `PATH`.
 - **Silkscreen labels missing or close on dense boards**: Lower **Edge Margin (mm)** on the **Board** tab (default `2.00 mm`) and re-run step `04 SILK`.
 - **Keepouts look offset after placement**: Ensure you are running the latest `ohmies` install (`ohmies/placer.py` rigidly syncs `owner_ref` keepout polygons with moved/rotated footprints).
+
+---
+
+## 8. Licence and Contributing
+
+Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. `LICENCE` holds the terms in full. In short:
+
+- You may read the source, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions.
+- Commercial use needs a separate licence from the licensor, Shivaprasad V.
+- Credit is required when you pass a copy on: the `LICENCE` carries `Required Notice: Copyright Shivaprasad V (2026)`, and the Notices clause requires every copy you redistribute to carry it.
+- Contributions are accepted under the same terms and licensed to Shivaprasad V on a perpetual, irrevocable basis that allows relicensing, including commercially. `CONTRIBUTING.md` states what a contribution means and the pull request rules.
+
+Every file carries `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` except `ohmies/kicad_swig.py`. That file imports `pcbnew`, the KiCad Python module, which is GPL-3.0-or-later code, so it is licensed `GPL-3.0-or-later` and its header says so. Keep any new `pcbnew` use out of the other modules: use `ohmies/kicad_ipc.py` (IPC) or `ohmies/kicad_sexpr.py` (headless) instead.

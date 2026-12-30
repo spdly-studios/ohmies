@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Core data models for Ohmies — decoupled from both pcbnew and kipy."""
 
 from __future__ import annotations

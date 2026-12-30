@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Tests for keepout/rule-area enforcement and automatic copper pour generation."""
 
 from pathlib import Path

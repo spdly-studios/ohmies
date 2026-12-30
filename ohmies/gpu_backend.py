@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """High-throughput hardware GPU compute backend for Ohmies.
 
 Optimized for NVIDIA GeForce RTX 5060 (Vulkan/D3D12 via WGPU):

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Signal Integrity (SI) and Power Integrity (PI) analyzer for Ohmies."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Tests for PCB impedance calculators and inverse trace-width solvers."""
 
 from ohmies.impedance import (

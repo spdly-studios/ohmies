@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Legacy KiCad 10 SWIG ActionPlugin entrypoint for Ohmies."""
 
 from __future__ import annotations

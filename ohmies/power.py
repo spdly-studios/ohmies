@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """IPC-2221 power trace width, DC resistance, IR drop, and current density calculators."""
 
 from __future__ import annotations

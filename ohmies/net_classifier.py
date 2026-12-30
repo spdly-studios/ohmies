@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Intelligent automatic wire/trace classifier using PCB engineering rules.
 
 Identifies every net's exact wire profile automatically from:

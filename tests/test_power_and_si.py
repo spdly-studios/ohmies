@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Tests for IPC-2221 power trace sizing and SI analyzer."""
 
 from ohmies.models import BoardModel, DesignRules, NetRole, NetRule, Pad, Track, Via

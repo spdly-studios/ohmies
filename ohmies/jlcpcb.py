@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """JLCPCB manufacturing capabilities, impedance stackups, and cost-tier DFM auditor.
 
 Encodes real JLCPCB 1L / 2L / 4L PCB & SMT assembly (PCBA) capabilities so Ohmies

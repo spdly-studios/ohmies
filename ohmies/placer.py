@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Shivaprasad V
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Senior-engineer circuit-aware PCB Auto-Placement engine for Ohmies.
 
 Key guarantees & capabilities:
