@@ -28,7 +28,10 @@ You keep no other rights over the contribution once it is merged.
   python -m pytest -v
   ```
 
-  The suite covers auto-placement, keepout transforms, GPU and CPU routing parity, the impedance solvers, IPC sizing, silkscreen, the fab config sets and end-to-end routing with `kicad-cli pcb drc`. Some end-to-end tests need KiCad's `kicad-cli` on `PATH`.
+  The suite covers auto-placement, keepout transforms, GPU and CPU routing
+  parity, raytracer internals, impedance solvers, IPC sizing, silkscreen, the
+  fab config sets and end-to-end routing with `kicad-cli pcb drc`. Some
+  end-to-end tests need KiCad's `kicad-cli` on `PATH`.
 - Match the code around you: type hints, `from __future__ import annotations`, dataclasses in `ohmies/models.py`, no new dependency without a reason in the pull request.
 - Do not change board behaviour, the test boards in `test_boards/`, or the defaults of the config sets as part of an unrelated change.
 - Say what you measured and how, if you claim a speed or routing improvement. Numbers in the README come from the benchmark in `python -m ohmies gpu-info` and the boards in `test_boards/`.

@@ -81,7 +81,7 @@ GND and power zone generation for 1L–4L by inward polygon offset with perpendi
 ### 3.12 KiCad Integration
 - **IPC API plugin** (`plugin.json` + `ipc_entry.py` + `kicad-python`/`kipy`).
 - **Legacy SWIG `ActionPlugin`** (`__init__.py` + `pcbnew`). This adapter lives in `ohmies/kicad_swig.py`, which is the only file that imports `pcbnew` and is therefore licensed GPL-3.0-or-later rather than under the PolyForm Noncommercial License 1.0.0.
-- **Standalone CLI and GUI** (`python -m ohmies`): `place`, `route`, `jlc-audit`, `gpu-info`, `gui`, operating on `.kicad_pcb` files directly and verifying through `kicad-cli pcb drc`.
+- **Standalone CLI and GUI** (`python -m ohmies`): `place`, `route`, `jlc-audit`, `gpu-info`, `gui`, and `view3d`, operating on `.kicad_pcb` files directly and verifying through `kicad-cli pcb drc`. The IPC plugin also exposes a separate **Ohmies 3D RT** action through `ipc_entry_3d.py`.
 - Live KiCad edits go through IPC `begin_commit` / `push_commit`, so one `Ctrl+Z` undoes a run.
 
 ## 4. Screens (Interactive wxPython Dialog)
@@ -103,7 +103,7 @@ Pure Python dataclasses in `ohmies/models.py`: `BoardModel`, `Stackup`, `Stackup
 ## 6. Verification Boards and Tests
 1. **Simple 1-Layer Board (`test_boards/simple_1layer`)**: single-layer power, LED, regulator, and MCU/header board demonstrating distinct power and signal widths, an impedance-controlled clock/RF line (CPWG), 0 vias, and 0 DRC errors.
 2. **Complex Hard 1-Layer Board (`test_boards/complex_1layer`)**: dense planar-routable single-layer board with multi-IC pinout crossings, narrow escape channels, power rail distribution (`VIN`, `5V`, `3V3`, `GND`), a matched signal bus, a 50 Ω clock/RF trace, and tight obstacles. Designed to stress rip-up/reroute, length minimization, and SI analysis on 1 layer with 0 vias.
-3. **Test suite (`tests/`)**: 33 test functions, 35 collected cases with the 3-layer parametrization, across 11 files. Covers auto-placement and NPTH-safe IC detection, keepout rigid transforms, GPU/CPU parity, impedance solvers, IPC sizing, silkscreen clearance and angle types, config sets, standards audit, and end-to-end routing with `kicad-cli pcb drc`.
+3. **Test suite (`tests/`)**: 39 test functions, 41 collected cases with the multilayer parametrization, across 12 files. Covers auto-placement and NPTH-safe IC detection, keepout rigid transforms, GPU/CPU parity, raytracer internals, impedance solvers, IPC sizing, silkscreen clearance and angle types, config sets, standards audit, and end-to-end routing with `kicad-cli pcb drc`.
 
 ## 7. What Stays Out of Version 1.0
 - Full 3D EM field-solver (FDTD/MoM/FEM) simulation.

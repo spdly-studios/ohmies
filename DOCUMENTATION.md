@@ -41,13 +41,13 @@ cd <REPO_DIR>
 
 What `install_plugin.py` does:
 1. Installs the IPC API plugin into `<KICAD_USER_DIR>/plugins/ohmies`.
-2. Copies `plugin.json`, `ipc_entry.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `net-labels.html`.
+2. Copies `plugin.json`, `ipc_entry.py`, `ipc_entry_3d.py`, `requirements.txt`, `README.md`, `ohmies/`, `resources/`, and `net-labels.html`.
 3. Removes legacy plugin directories (`plugins/viapath`, `scripting/plugins/viapath`, `scripting/plugins/viapath_swig`, `scripting/plugins/ohmies`, `scripting/plugins/ohmies_swig`) so KiCad shows a single **Ohmies** entry.
 
 Enable in KiCad 10:
 1. **Preferences → Plugins → Enable KiCad API**
 2. Restart KiCad PCB Editor
-3. Launch **Ohmies** from the toolbar or **Tools → External Plugins → Ohmies**
+3. Launch **Ohmies** for the layout studio or **Ohmies 3D RT** for the path-traced viewer from the toolbar or **Tools → External Plugins**.
 
 ### Uninstall
 
@@ -106,6 +106,9 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 
 # Launch interactive GUI on any .kicad_pcb file
 <KICAD_PYTHON> -m ohmies gui <PCB_FILE>
+
+# Open the standalone 3D RT path-tracing viewer
+<KICAD_PYTHON> -m ohmies view3d [<PCB_FILE_OR_GLB>]
 ```
 
 ### `route` Flags
@@ -125,6 +128,12 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 | `--no-match` | Disable diff/bus length matching meanders |
 | `--cpu` | Force vectorized NumPy CPU fallback |
 
+### 3D Viewer Command
+
+`view3d` opens the standalone Ohmies 3D RT window. It accepts an optional
+`.kicad_pcb` or `.glb` path; without a path, use
+**Open .kicad_pcb / .glb...** to load a scene.
+
 ---
 
 ## 5. Architecture Overview
@@ -139,10 +148,15 @@ Headless S-expr      ─┘         │
                                 ├─> Copper Pour (ohmies/copper_pour.py)
                                 ├─> Silkscreen Engine (ohmies/silkscreen.py)
                                 ├─> Impedance / SI / PI (impedance.py, si_analyzer.py)
-                                └─> Standards & DFM (standards_engine.py, jlcpcb.py)
+                                ├─> Standards & DFM (standards_engine.py, jlcpcb.py)
+                                └─> 3D RT Viewer (raytracer/*, ui/viewer3d_window.py)
 ```
 
 All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) use IPC `begin_commit` / `push_commit` so edits are cleanly undoable with `Ctrl+Z`.
+
+The separate 3D action (`Ohmies 3D RT`) uses `ipc_entry_3d.py` to open the
+current board in `Ohmies3DWindow` or fall back to standalone loading when the
+IPC API is unavailable.
 
 ### Placement engine (`ohmies/placer.py`)
 
@@ -187,6 +201,9 @@ To publish:
 - **`kicad-cli` DRC unavailable**: Ensure KiCad's `bin` directory is on your system `PATH`.
 - **Silkscreen labels missing or close on dense boards**: Lower **Edge Margin (mm)** on the **Board** tab (default `2.00 mm`) and re-run step `04 SILK`.
 - **Keepouts look offset after placement**: Ensure you are running the latest `ohmies` install (`ohmies/placer.py` rigidly syncs `owner_ref` keepout polygons with moved/rotated footprints).
+- **The 3D RT window does not open**: Install wxPython and WGPU support, then
+  verify that a WebGPU-compatible adapter is available. Use
+  `<KICAD_PYTHON> -m ohmies view3d <PCB_FILE_OR_GLB>` to test a standalone path.
 
 ---
 

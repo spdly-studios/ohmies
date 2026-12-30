@@ -6,6 +6,10 @@ Ohmies automates the tedious parts of PCB layout directly inside KiCad 10 (and v
 
 Ohmies is source-available under the PolyForm Noncommercial License 1.0.0, not open source. You may read it, run it, change it and share it for any noncommercial purpose, including use by charities, educational institutions, public research organisations, public safety or health organisations, environmental protection organisations and government institutions. Commercial use needs a separate licence from the licensor. One file, `ohmies/kicad_swig.py`, is licensed GPL-3.0-or-later because it imports KiCad's `pcbnew`. The terms are in [LICENCE](LICENCE).
 
+The plugin exposes two KiCad toolbar actions: **Ohmies** for placement, routing,
+pour, silkscreen, and audits, and **Ohmies 3D RT** for the standalone GPU
+path-traced PCB viewer.
+
 ---
 
 ## Documentation
@@ -73,6 +77,11 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 - **Transparent Omega logo** integrated cleanly in the header and toolbar icon (`resources/ohmies_icon.png`).
 - **Shortcuts**: `F` fit · `P` auto-place · `R` auto-route · `G` toggle ratsnest · `C` toggle courtyards.
 
+### 7. 3D RT Viewer (`ohmies/raytracer/`, `ohmies/ui/viewer3d_window.py`)
+- **Separate KiCad action**: **Ohmies 3D RT** opens the current PCB through the IPC API.
+- **Standalone mode**: `ohmies view3d <PATH>` loads a `.kicad_pcb` or `.glb`.
+- **GPU visualization**: progressive WGPU path tracing uses the raytracer mesh/BVH scene pipeline, with orbit, pan, zoom, lighting, mask, and camera controls.
+
 ---
 
 ## Verified Performance Snapshot
@@ -129,6 +138,9 @@ In KiCad 10 PCB Editor:
 
 # Launch interactive Ohmies GUI directly on a board file
 <KICAD_PYTHON> -m ohmies gui <PCB_FILE>
+
+# Open the standalone GPU path-traced 3D PCB viewer
+<KICAD_PYTHON> -m ohmies view3d [<PCB_FILE_OR_GLB>]
 ```
 
 ### 3. Run the Test Suite
@@ -137,7 +149,12 @@ In KiCad 10 PCB Editor:
 <KICAD_PYTHON> -m pytest -v
 ```
 
-Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, keepout rigid transforms, GPU/CPU parity, impedance solvers, JLCPCB/PCBWay/Custom config sets, single-bend & border-margin routing, silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC checks.
+Current pytest coverage contains **39 test functions** and **41 collected
+cases** (the 3-layer E2E route test is parametrized over 2, 3, and 4 layers).
+Coverage includes auto-placement, NPTH-safe IC detection, keepout rigid
+transforms, GPU/CPU parity, the raytracer, impedance solvers,
+JLCPCB/PCBWay/Custom config sets, single-bend & border-margin routing,
+silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC checks.
 
 ---
 
@@ -146,6 +163,7 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ```text
 <REPO_DIR>/
 ├── ipc_entry.py                 # KiCad 10/11 IPC API plugin entrypoint
+├── ipc_entry_3d.py              # Separate KiCad 10/11 3D RT toolbar entrypoint
 ├── __init__.py                  # Legacy SWIG ActionPlugin entrypoint
 ├── plugin.json                  # KiCad IPC plugin manifest (com.ohmies.router)
 ├── install_plugin.py            # Installs plugins/ohmies and cleans legacy viapath
@@ -165,7 +183,7 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 ├── .nojekyll                    # Serve the site as-is, no Jekyll build
 ├── assets/                      # Transparent logo, screenshots & label_spec.json
 ├── ohmies/
-│   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui)
+│   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui, view3d)
 │   ├── models.py                # Decoupled BoardModel, Pad, Footprint, Track, Via
 │   ├── placer.py                # Auto-placer, Edge.Cuts legalizer & keepout sync
 │   ├── router.py                # 1-4L router, border escape & bend smoothing
@@ -187,9 +205,10 @@ Currently **35 automated tests** cover auto-placement, NPTH-safe IC detection, k
 │   ├── kicad_swig.py            # Legacy KiCad 10 SWIG adapter (pcbnew); GPL-3.0-or-later
 │   ├── kicad_sexpr.py           # Headless .kicad_pcb S-expression reader/writer
 │   ├── label_spec.json          # 17-class net-label specification (schema v2)
+│   ├── raytracer/               # WGPU 3D PCB mesh loading, BVH & path-tracing engine
 │   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
 ├── test_boards/                 # Synthetic verification boards
-└── tests/                       # 35 pytest tests
+└── tests/                       # 39 test functions / 41 collected cases
 ```
 
 ---
