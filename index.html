@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ohmies — Resistance is Futile | Source-Available PCB Automation for KiCad 10</title>
-  <meta name="description" content="Ohmies is a source-available, GPU-accelerated PCB auto-placement, routing, copper pour, silkscreen, impedance, SI/PI, IPC standards, and JLCPCB/PCBWay DFM suite for KiCad 10.">
+  <meta name="description" content="Ohmies is a source-available, GPU-accelerated PCB auto-placement, routing, copper pour, silkscreen, impedance, SI/PI, IPC standards, and JLCPCB/PCBWay DFM suite for KiCad 10, with a GPU path-traced 3D board viewer.">
   <link rel="canonical" href="https://ohmies.spdly.ro.to/">
   <meta property="og:title" content="Ohmies — Resistance is Futile">
   <meta property="og:description" content="Stop playing connect the dots. Source-available GPU-accelerated PCB automation for KiCad 10.">
@@ -79,7 +79,8 @@
           <p class="hero-copy">
             Your PCB tool wants you to spend Tuesday dragging 0402 resistors three pixels to the left.
             <strong>Ohmies</strong> replaces the busywork with circuit-aware auto-placement, universal GPU/CPU routing,
-            copper pours, collision-free silkscreen, SI/PI analysis, and fab-aware DFM — right inside KiCad 10.
+            copper pours, collision-free silkscreen, SI/PI analysis, and fab-aware DFM, then shows the finished board in a
+            GPU path-traced 3D view — right inside KiCad 10.
           </p>
           <div class="hero-actions">
             <a class="btn btn--primary" href="#source">Download &amp; Install ↗</a>
@@ -304,6 +305,21 @@
               <p class="cap-desc">Aligned reports for target vs achieved Z0, delay, skew in mm and ps, 3W/5W crosstalk with parallel-run length, return-path continuity, via count with parasitic estimate, IR drop, acute bends, loop inductance, and `kicad-cli` DRC.</p>
             </div>
             <ul class="cap-specs"><li>JLCPCB · PCBWay · Custom</li><li>0.30 / 0.50 mm baseline</li></ul>
+          </article>
+
+          <article class="cap-panel" style="grid-column: 1 / -1;">
+            <div>
+              <div class="cap-top">
+                <span class="cap-num">07</span>
+                <span class="stamp stamp--green">IMPLEMENTED</span>
+              </div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">3D RT Path-Traced Viewer</h3>
+              <p class="cap-desc">A second toolbar action, <strong>Ohmies 3D RT</strong>, opens the board in a standalone GPU path tracer built on WGPU. The PCB becomes a triangle scene with a BVH, traced progressively, then denoised and tone-mapped. Load a <code>.kicad_pcb</code>, exported to GLB through <code>kicad-cli</code>, or a <code>.glb</code> straight into the window, then orbit, pan and zoom around the finished board.</p>
+            </div>
+            <ul class="cap-specs">
+              <li>Progressive path tracing on the GPU · BVH acceleration</li>
+              <li>Lighting and solder-mask presets · standalone <code>python -m ohmies view3d</code></li>
+            </ul>
           </article>
         </div>
 
@@ -537,7 +553,10 @@ python -m ohmies gpu-info --size 256 --layers 4
 
 # 3. Route or audit any .kicad_pcb via CLI
 python -m ohmies route board.kicad_pcb --layers 2
-python -m ohmies jlc-audit board.kicad_pcb</pre>
+python -m ohmies jlc-audit board.kicad_pcb
+
+# 4. Open the board in the GPU path-traced 3D viewer
+python -m ohmies view3d board.kicad_pcb</pre>
           </div>
 
           <div class="os-cards">
@@ -554,8 +573,8 @@ python -m ohmies jlc-audit board.kicad_pcb</pre>
             </div>
             <div class="os-card">
               <span class="stamp">TESTS</span>
-              <h3>35 Automated Checks</h3>
-              <p>End-to-end suite verifying 1L–4L routing, impedance, keepout sync, silkscreen, and fab config sets.</p>
+              <h3>41 Automated Checks</h3>
+              <p>End-to-end suite verifying 1L–4L routing, impedance, keepout sync, silkscreen, the raytracer, and fab config sets.</p>
             </div>
             <div class="os-card">
               <span class="stamp stamp--copper">CONTRIBUTE</span>
