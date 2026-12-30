@@ -112,6 +112,9 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 
 # Check the intent file beside a board and print what it sets
 <KICAD_PYTHON> -m ohmies intent <PCB_FILE>
+
+# Repair width and clearance findings and report the rest
+<KICAD_PYTHON> -m ohmies drc-fix <PCB_FILE> -o <OUTPUT_PCB>
 ```
 
 ### `route` Flags
@@ -129,6 +132,7 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 | `--temp-rise <C>` | IPC-2221 target temperature rise (°C) |
 | `--via-cost <FLOAT>` | Cost penalty for via transitions |
 | `--no-match` | Disable diff/bus length matching meanders |
+| `--no-diff-coupling` | Route each side of a differential pair independently and equalise skew with meanders (old behaviour) |
 | `--cpu` | Force vectorized NumPy CPU fallback |
 | `--reroute <NET>` | Re-route this net from scratch even if the board already has copper on it (repeatable) |
 | `--ignore-existing-copper` | Throw away the tracks and vias already on the board and route the whole board again |
@@ -172,6 +176,45 @@ what cannot be inferred from net names and board measurements:
 Unknown keys, nets that are not on the board, and footprint references that do not exist are
 errors that name the closest match, so a typo cannot be silently ignored. Validate a file with
 `python -m ohmies intent <PCB_FILE>`.
+
+### `drc-fix` Command
+
+`drc-fix` repairs the findings a tool can fix safely and reports the ones it cannot. It runs in
+bounded rounds (`--rounds`, default 3) and stops as soon as a round changes nothing.
+
+* **Minimum trace width** - a track narrower than its net rule (or the fab floor, `--min-width`)
+  is widened to the width it should have been.
+* **Clearance** - two tracks of different nets closer than the rules allow (`--clearance`): the
+  shorter of the two nets is re-routed on its own with the clearance raised, which needs the router
+  to leave the rest of the board alone.
+
+Every repair is re-checked before it is kept; one that does not clear its violation is reverted and
+listed as unfixed with the reason, so a run never leaves a silent partial edit. Return-path breaks
+and silk over copper are not repaired here: they are reported as unfixed, because the first needs a
+reference plane the board has to declare and the second belongs to the silkscreen pass. The command
+exits 0 when the board ends clean and 1 when findings remain.
+
+| Flag | Purpose |
+| :--- | :--- |
+| `-o, --output <PCB>` | Write the repaired board here |
+| `--layers {1,2,3,4}` | Override copper layer count |
+| `--grid <MM>` | Routing grid for a re-route |
+| `--clearance <MM>` | Clearance the repairs must reach |
+| `--min-width <MM>` | Fab floor for trace width |
+| `--rounds <N>` | Repair rounds before giving up (default 3) |
+
+### Differential pairs
+
+A pair declared in the net rules (`diff_partner` plus `diff_gap_mm`, or the same keys in the intent
+file) is routed as a pair: the first side routes normally, then the second is laid beside it by
+offsetting the first side's run sideways by the trace width plus the gap. The offset keeps the two
+parallel for the whole run, and it grows in small steps until the path clears every other net, so
+the gap achieved is the declared one or the smallest the clearance rules allow. The run reports both
+counts, so a pair that quietly routed independently cannot pass for a coupled one.
+
+When the offset cannot be expressed - the partner changes layer, or every offset is blocked, which
+happens when the pads are not already at the pair's pitch - that pair falls back to independent
+routing plus meanders. `--no-diff-coupling` forces that behaviour for the whole board.
 
 ### 3D Viewer Command
 

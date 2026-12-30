@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .adaptive_advisor import apply_adaptive_profile, format_adaptive_profile_text
 from .gpu_backend import ComputeBackend
+from .drc_fix import fix_board, format_drc_fix_text
 from .intent import IntentError, apply_intent, describe_intent, find_intent, load_intent
 from .jlcpcb import apply_jlcpcb_rules, audit_jlcpcb, format_jlcpcb_report_text
 from .kicad_sexpr import load_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
@@ -57,6 +58,7 @@ def _cmd_route(args: argparse.Namespace) -> int:
         temp_rise_c=args.temp_rise,
         via_cost=args.via_cost,
         enable_length_matching=(not args.no_match),
+        enable_diff_pair_coupling=(not args.no_diff_coupling),
     )
     classify_nets(board, stackup, rules)
     prof = apply_adaptive_profile(board, stackup, rules)
@@ -98,6 +100,13 @@ def _cmd_route(args: argparse.Namespace) -> int:
     print(f"  Runtime:     {stats.runtime_ms:.1f} ms (GPU kernels: {stats.gpu_kernel_ms:.1f} ms)")
     print(f"  SI Score:    {report.score}/100  |  Standards: {audit.overall_score}/100")
     print(f"  Congestion:  {prof.congestion_level} ({prof.pad_density_per_cm2:.1f} pads/cm²)  |  IPC-7351B: {prof.recommended_density_tier}")
+    if stats.diff_pairs_coupled or stats.diff_pairs_fallback:
+        gaps = ", ".join(f"{n} {g:g} mm" for n, g in sorted(stats.achieved_diff_gaps_mm.items()))
+        print(
+            f"  Diff pairs:  {stats.diff_pairs_coupled} coupled"
+            + (f" ({gaps})" if gaps else "")
+            + f" · {stats.diff_pairs_fallback} fell back to independent routing"
+        )
     if stats.existing_tracks_kept or stats.existing_vias_kept or stats.preserved_nets:
         print(
             f"  Existing:    {stats.existing_tracks_kept} track(s), {stats.existing_vias_kept} via(s) kept"
@@ -110,6 +119,31 @@ def _cmd_route(args: argparse.Namespace) -> int:
         for note in intent_notes:
             print(f"    - {note}")
     return 0 if stats.routed_connections == stats.total_connections else 2
+
+
+def _cmd_drc_fix(args: argparse.Namespace) -> int:
+    board = load_kicad_pcb(args.input)
+    layer_count = args.layers or len(board.copper_layers)
+    stackup = stackup_for_layers(layer_count)
+    rules = DesignRules(
+        grid_step_mm=args.grid if args.grid is not None else 0.125,
+        allow_vias=(layer_count > 1),
+        prefer_gpu=False,
+        default_clearance_mm=args.clearance,
+        min_trace_width_mm=args.min_width,
+    )
+    classify_nets(board, stackup, rules)
+
+    report = fix_board(board, stackup, rules, max_rounds=args.rounds)
+    print(format_drc_fix_text(report))
+
+    if args.output:
+        out_path = Path(args.output)
+        save_routed_kicad_pcb(args.input, out_path, board, board.tracks, board.vias)
+        print(f"\nWritten: {out_path}")
+    elif report.fixes:
+        print("\nNothing written: pass -o to save the repaired board.")
+    return 0 if report.clean else 1
 
 
 def _cmd_place(args: argparse.Namespace) -> int:
@@ -174,6 +208,12 @@ def main(argv: list[str] | None = None) -> int:
     p_route.add_argument("--temp-rise", type=float, default=10.0)
     p_route.add_argument("--via-cost", type=float, default=18.0)
     p_route.add_argument("--no-match", action="store_true")
+    p_route.add_argument(
+        "--no-diff-coupling",
+        action="store_true",
+        help="Route each side of a differential pair independently and equalise skew with meanders "
+        "(the old behaviour).",
+    )
     p_route.add_argument("--cpu", action="store_true")
     p_route.add_argument(
         "--reroute",
@@ -200,6 +240,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Throw away the tracks and vias already on the board and route the whole board again (old behaviour).",
     )
     p_route.set_defaults(func=_cmd_route)
+
+    p_drc = sub.add_parser("drc-fix", help="Repair the width and clearance findings on a board and report the rest")
+    p_drc.add_argument("input")
+    p_drc.add_argument("-o", "--output", default=None, help="Write the repaired board here")
+    p_drc.add_argument("--layers", type=int, choices=[1, 2, 3, 4], default=None)
+    p_drc.add_argument("--grid", type=float, default=None)
+    p_drc.add_argument("--clearance", type=float, default=0.20)
+    p_drc.add_argument("--min-width", type=float, default=0.15)
+    p_drc.add_argument("--rounds", type=int, default=3, help="Repair rounds before giving up (default 3)")
+    p_drc.set_defaults(func=_cmd_drc_fix)
 
     p_place = sub.add_parser("place", help="Circuit-aware auto-placement of footprints in a .kicad_pcb file")
     p_place.add_argument("input")

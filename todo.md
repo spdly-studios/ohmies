@@ -13,23 +13,31 @@ Status key: **DONE** shipped and tested, **PARTLY** some of it exists, **TODO** 
 
 ---
 
-## 1. Route differential pairs as pairs — TODO (medium)
+## 1. Route differential pairs as pairs — DONE
 
-**Today.** Each side of a pair is routed on its own and the shorter side gets trombone meanders
-afterwards to equalise skew (`OhmiesRouter._try_add_length_meander`, driven from
-`OhmiesRouter.route`). The impedance solver already computes the gap for 90 and 100 ohm pairs
-(`ohmies/impedance.py`), and `NetRule.diff_gap_mm` holds it, but the router never reads it as a
-constraint. Nothing keeps the two traces side by side.
+**Was.** Each side of a pair was routed on its own and the shorter side got trombone meanders
+afterwards to equalise skew (`OhmiesRouter._try_add_length_meander`). The impedance solver already
+computed the gap for 90 and 100 ohm pairs and `NetRule.diff_gap_mm` held it, but the router never
+read it as a constraint, so nothing kept the two traces side by side.
 
-**Build.** Route the first side, then route its partner against a coupling band: a cost added to
-the distance field that is cheapest at `gap + width` from the first side's cells and expensive
-closer or much further away. Commit both before moving to the next net. Keep the independent
-route as a fallback whenever the band would make the partner unroutable, and keep the meander
-pass for whatever skew is left.
+**Now.** A pair's two sides are routed back to back. The first side routes normally; the second is
+laid beside it by offsetting that run sideways by the trace width plus the gap, mitred at every
+corner so the offset stays exactly parallel (`_offset_polyline`). The offset grows in small steps
+until the path clears every other net, so the gap achieved is the declared gap or the smallest the
+clearance rules allow, and the run reports which. Every attempt ends in exactly one of two
+counters - coupled, or fallen back - so a pair that quietly routed independently cannot pass for a
+coupled one. `--no-diff-coupling` restores the old behaviour.
 
-**Done when.** A test board with a 90 ohm pair routes both sides with a measured edge-to-edge gap
-within 10% of `diff_gap_mm` over the parallel run, the skew the meander pass has to fix is smaller
-than with independent routing, and a board where the band cannot work still completes 100%.
+**Limit, stated plainly.** The offset cannot express a partner that changes layer, and it needs
+room: when the pads are not already at the pair's pitch the two sides would have to converge out of
+their pads, which is a fanout this router does not do yet, so that pair falls back to independent
+routing plus meanders. Measured on the test pair: coupled gap exactly 0.45 mm with 0.000 mm skew,
+against 0.073 mm skew routed independently; with a keepout forcing a detour, 0.225 mm against
+0.413 mm.
+
+**Tests.** `tests/test_diff_pair_coupling.py` - the declared gap is held and the pair needs no
+length correction, coupling cuts the skew on a detour, every attempt lands in exactly one counter,
+a partner that changes layer is refused, and the offset geometry itself.
 
 ---
 
@@ -52,20 +60,34 @@ scratch, ignoring restores the old behaviour, and the connectivity rules themsel
 
 ---
 
-## 3. A DRC fix pass — TODO (medium)
+## 3. A DRC fix pass — PARTLY
 
-**Today.** KiCad's DRC is a button that prints a report (`ohmies/ui/main_dialog.py`) and
-`ohmies/standards_engine.py` scores the board. Nothing repairs anything.
+**Was.** KiCad's DRC was a button that prints a report and the standards engine scores the board.
+Nothing repaired anything.
 
-**Build.** A bounded repair pass that acts only on what was flagged: widen a trace that fails
-current density, open a clearance by nudging or re-routing the shorter of the two segments, move a
-silk label off a pad, add a via where the SI report names a return-path break. Re-audit after each
-repair, stop when clean or when the budget is spent, and report every change with the violation it
-fixed. Never touch copper the user locked.
+**Now.** `ohmies/drc_fix.py` repairs two kinds of finding, in bounded rounds, re-checking every
+repair before it keeps it and reverting one that does not help:
 
-**Done when.** On a board with seeded violations the pass clears them, every repair is listed with
-the rule it satisfied, a board it cannot fix comes back with the remaining violations named rather
-than a partial silent edit, and the pass is off unless asked for.
+* **Minimum trace width** - a track narrower than its net rule (or the fab floor) is widened to the
+  width it should have been, unless widening it would break a clearance rule.
+* **Clearance** - two tracks of different nets closer than the rules allow: the shorter of the two
+  nets is re-routed on its own at the raised clearance, using the router's `route_nets` /
+  `reroute_nets` so the rest of the board is untouched.
+
+Anything it cannot repair is reported with the reason, and a failed repair leaves the board exactly
+as it was found. `ohmies drc-fix <board> -o <out>` prints the report, exits 0 when the board ends
+clean and 1 when findings remain.
+
+**Still to do in this item.** Two of the four repairs the list named are not here:
+
+* **Return-path break** - needs a reference plane the board has to declare, and the router has no
+  model of one yet. Reported as unfixed today.
+* **Silk label over a pad** - that is the silkscreen pass's job and its placements are not on the
+  `BoardModel`, so the fix pass cannot see them. Reported as unfixed today.
+
+**Tests.** `tests/test_drc_fix.py` - a narrow track widened to its rule, a clearance violation
+repaired by re-routing the shorter net, an unfixable finding reported with its reason and no partial
+edit left behind, a clean board untouched, and the round budget respected.
 
 ---
 

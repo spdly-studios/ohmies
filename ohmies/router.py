@@ -75,6 +75,46 @@ def _octilinear_doglegs(p0: Tuple[float, float], p1: Tuple[float, float]) -> Lis
     return [[p0, mid_a, p1], [p0, mid_b, p1]]
 
 
+def _seg_normal(p0: Tuple[float, float], p1: Tuple[float, float]) -> Tuple[float, float]:
+    """Unit normal of the segment p0 -> p1."""
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-9:
+        return (0.0, 0.0)
+    return (-dy / length, dx / length)
+
+
+def _offset_polyline(pts: List[Tuple[float, float]], distance_mm: float) -> List[Tuple[float, float]]:
+    """Offset a polyline sideways by ``distance_mm``, mitred at every corner.
+
+    The offset of a straight run stays exactly parallel to it, which is the whole point: the
+    second side of a differential pair keeps the gap the impedance solver asked for.
+    """
+    if len(pts) < 2 or abs(distance_mm) < 1e-9:
+        return list(pts)
+    out: List[Tuple[float, float]] = []
+    last = len(pts) - 1
+    for i, p in enumerate(pts):
+        if i == 0:
+            nrm, scale = _seg_normal(pts[0], pts[1]), 1.0
+        elif i == last:
+            nrm, scale = _seg_normal(pts[-2], pts[-1]), 1.0
+        else:
+            n1 = _seg_normal(pts[i - 1], pts[i])
+            n2 = _seg_normal(pts[i], pts[i + 1])
+            sx, sy = n1[0] + n2[0], n1[1] + n2[1]
+            ln = math.hypot(sx, sy)
+            if ln < 1e-6:
+                nrm, scale = n1, 1.0
+            else:
+                nrm = (sx / ln, sy / ln)
+                # Miter length: 1/cos(half-angle). Capped so a hairpin cannot shoot off.
+                cos_half = max(0.35, nrm[0] * n1[0] + nrm[1] * n1[1])
+                scale = 1.0 / cos_half
+        out.append((p[0] + nrm[0] * distance_mm * scale, p[1] + nrm[1] * distance_mm * scale))
+    return out
+
+
 def _bend_cost_at(a: Tuple[float, float], b: Tuple[float, float], c: Tuple[float, float]) -> float:
     """Engineering cost of corner a -> b -> c (lower is cleaner/smoother)."""
     v1x, v1y = a[0] - b[0], a[1] - b[1]
@@ -440,6 +480,145 @@ class OhmiesRouter:
         cells = [(z, gy, gx) for z, lname in enumerate(self.layer_names) if pad.on_layer(lname)]
         return cells or [(0, gy, gx)]
 
+    def _trace_width_and_clearance(self, rule: NetRule, tight: bool = False) -> Tuple[float, float]:
+        base_w = max(self.rules.min_trace_width_mm, rule.trace_width_mm)
+        width_mm = max(self.rules.min_trace_width_mm, min(base_w, 0.30)) if tight else base_w
+        # HARD RULE: never violate minimum 0.20 mm clearance under any circumstance
+        clearance_mm = max(0.20, self.rules.default_clearance_mm, rule.clearance_mm if not tight else 0.20)
+        return width_mm, clearance_mm
+
+    def _ordered_polyline(self, tracks: List[Track], start_pad: Pad) -> List[Tuple[float, float]]:
+        """Chain a connection's segments into one polyline that starts near ``start_pad``.
+
+        Returns an empty list when the segments do not chain, which is the caller's signal to
+        fall back to independent routing rather than guess an order.
+        """
+        if not tracks:
+            return []
+        remaining = list(tracks)
+        first = min(
+            remaining,
+            key=lambda t: min(
+                math.hypot(t.x1_mm - start_pad.x_mm, t.y1_mm - start_pad.y_mm),
+                math.hypot(t.x2_mm - start_pad.x_mm, t.y2_mm - start_pad.y_mm),
+            ),
+        )
+        remaining.remove(first)
+        pts = [(first.x1_mm, first.y1_mm), (first.x2_mm, first.y2_mm)]
+        if math.hypot(pts[0][0] - start_pad.x_mm, pts[0][1] - start_pad.y_mm) > math.hypot(
+            pts[1][0] - start_pad.x_mm, pts[1][1] - start_pad.y_mm
+        ):
+            pts.reverse()
+        progressed = True
+        while remaining and progressed:
+            progressed = False
+            tail = pts[-1]
+            for tr in remaining:
+                if math.hypot(tr.x1_mm - tail[0], tr.y1_mm - tail[1]) <= 1e-3:
+                    pts.append((tr.x2_mm, tr.y2_mm))
+                    remaining.remove(tr)
+                    progressed = True
+                    break
+                if math.hypot(tr.x2_mm - tail[0], tr.y2_mm - tail[1]) <= 1e-3:
+                    pts.append((tr.x1_mm, tr.y1_mm))
+                    remaining.remove(tr)
+                    progressed = True
+                    break
+        if remaining:
+            return []
+        return _merge_collinear(pts)
+
+    def _connection_from_path(
+        self,
+        net_name: str,
+        pad_a: Pad,
+        pad_b: Pad,
+        path: List[Tuple[float, float]],
+        layer_name: str,
+        width_mm: float,
+    ) -> Optional[RoutedConnection]:
+        z = self.stackup.layer_index(layer_name)
+        tracks: List[Track] = []
+        cells: List[Tuple[int, int, int]] = []
+        for i in range(len(path) - 1):
+            x1, y1 = path[i]
+            x2, y2 = path[i + 1]
+            length = math.hypot(x2 - x1, y2 - y1)
+            if length < 1e-4:
+                continue
+            tracks.append(
+                Track(
+                    net_name=net_name,
+                    layer=layer_name,
+                    x1_mm=round(x1, 4),
+                    y1_mm=round(y1, 4),
+                    x2_mm=round(x2, 4),
+                    y2_mm=round(y2, 4),
+                    width_mm=round(width_mm, 3),
+                )
+            )
+            steps = max(1, int(math.ceil(length / max(1e-6, self.step * 0.5))))
+            for step in range(steps + 1):
+                t = step / steps
+                gx, gy = self.mm_to_grid(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
+                cells.append((z, gy, gx))
+        if not tracks:
+            return None
+        return RoutedConnection(net_name=net_name, pad_a=pad_a, pad_b=pad_b, tracks=tracks, vias=[], grid_cells=cells)
+
+    def _coupled_pair_connection(
+        self,
+        net_name: str,
+        pad_a: Pad,
+        pad_b: Pad,
+        partner_conn: RoutedConnection,
+        copper_grid: np.ndarray,
+        rule: NetRule,
+    ) -> Tuple[Optional[RoutedConnection], float]:
+        """Route this side of a pair beside its partner, holding the pair's gap.
+
+        The partner's run is offset sideways by the trace width plus the gap, which keeps the two
+        sides exactly parallel. The offset grows in small steps until the path clears every other
+        net, so the gap achieved is the declared gap or the smallest one the clearance rules allow,
+        and the caller is told which. Anything the offset cannot express - a partner that changes
+        layer, or a path that has no room - returns None and the caller routes independently.
+        """
+        width_mm, clearance_mm = self._trace_width_and_clearance(rule)
+        if not partner_conn.tracks or partner_conn.vias:
+            return None, 0.0
+        layers = {t.layer for t in partner_conn.tracks}
+        if len(layers) != 1:
+            return None, 0.0
+        layer_name = next(iter(layers))
+        z = self.stackup.layer_index(layer_name)
+        if z < 0 or z >= self.nz:
+            return None, 0.0
+        base = self._ordered_polyline(partner_conn.tracks, partner_conn.pad_a)
+        if len(base) < 2:
+            return None, 0.0
+
+        gap_mm = max(rule.diff_gap_mm, self.rules.diff_gap_mm)
+        nid = self._net_id(net_name)
+        blocked, _ = self._build_obstacle_and_proximity(
+            copper_grid, nid, width_mm, clearance_mm, rule.isolation_mult_w, tight=True
+        )
+        edge_margin = max(0.35, min(0.50, self.rules.edge_clearance_mm * 0.5))
+        for extra in (0.0, 0.05, 0.10, 0.15, 0.20, 0.30):
+            offset = width_mm + gap_mm + extra
+            for sign in (1.0, -1.0):
+                shifted = _offset_polyline(base, sign * offset)
+                for start_stub in _octilinear_doglegs((pad_a.x_mm, pad_a.y_mm), shifted[0]):
+                    for end_stub in _octilinear_doglegs(shifted[-1], (pad_b.x_mm, pad_b.y_mm)):
+                        path = _merge_collinear(start_stub + shifted[1:-1] + end_stub)
+                        if len(path) < 2:
+                            continue
+                        if not self._path_is_clear(blocked, z, path, edge_margin):
+                            continue
+                        conn = self._connection_from_path(net_name, pad_a, pad_b, path, layer_name, width_mm)
+                        if conn is not None:
+                            return conn, offset - width_mm
+        return None, 0.0
+
     def _route_single_connection(
         self,
         net_name: str,
@@ -454,10 +633,7 @@ class OhmiesRouter:
         connect_existing_net: bool = False,
     ) -> Optional[RoutedConnection]:
         nid = self._net_id(net_name)
-        base_w = max(self.rules.min_trace_width_mm, rule.trace_width_mm)
-        width_mm = max(self.rules.min_trace_width_mm, min(base_w, 0.30)) if tight else base_w
-        # HARD RULE: never violate minimum 0.20 mm clearance under any circumstance
-        clearance_mm = max(0.20, self.rules.default_clearance_mm, rule.clearance_mm if not tight else 0.20)
+        width_mm, clearance_mm = self._trace_width_and_clearance(rule, tight=tight)
 
         blocked, proximity = self._build_obstacle_and_proximity(
             copper_grid, nid, width_mm, clearance_mm, rule.isolation_mult_w, tight=tight
@@ -993,7 +1169,21 @@ class OhmiesRouter:
                 d = math.hypot(pb.x_mm - pa.x_mm, pb.y_mm - pa.y_mm)
                 all_tasks.append((rule.priority, d, net_name, pa, pb))
 
-        all_tasks.sort(key=lambda t: (t[0], t[1]))
+        # Route a differential pair's two sides back to back, so the second side can be laid
+        # beside the first instead of being routed as if it were alone.
+        pair_slot: Dict[str, Tuple[int, int]] = {}
+        slot_ids: Dict[str, int] = {}
+        for net_name in routable_nets:
+            r = self.board.net_rules.get(net_name)
+            partner = getattr(r, "diff_partner", None) if r else None
+            if partner and partner in routable_nets and partner != net_name:
+                key = min(net_name, partner)
+                if key not in slot_ids:
+                    slot_ids[key] = len(slot_ids) + 1
+                pair_slot[net_name] = (slot_ids[key], 0 if net_name == key else 1)
+        all_tasks.sort(
+            key=lambda t: (t[0], pair_slot.get(t[2], (0, 0))[0], pair_slot.get(t[2], (0, 0))[1], t[1])
+        )
 
         stats = RoutingStats(
             backend_name=self.backend.info.backend_name,
@@ -1030,6 +1220,7 @@ class OhmiesRouter:
             )
             copper_grid = self._base_grid.copy()
             routed: List[RoutedConnection] = []
+            routed_by_net: Dict[str, List[RoutedConnection]] = {}
             failed: List[Tuple[str, Pad, Pad]] = []
             hist_w = 0.0 if iteration == 0 else min(3.5, 0.50 * iteration)
             # Smoothly decay soft SI keep-away on late passes so dense boards reach 100%!
@@ -1050,13 +1241,24 @@ class OhmiesRouter:
                 if self._is_cancelled():
                     break
                 rule = self.board.net_rules.get(net_name, NetRule(net_name=net_name))
-                conn = self._route_single_connection(
-                    net_name=net_name, pad_a=pa, pad_b=pb,
-                    copper_grid=copper_grid, rule=rule,
-                    hist_weight=hist_w, si_weight=si_w,
-                    via_cost_override=cur_via_cost,
-                    tight=use_tight,
-                )
+                partner = getattr(rule, "diff_partner", None)
+                partner_conns = routed_by_net.get(partner, []) if partner else []
+                conn: Optional[RoutedConnection] = None
+                coupled_gap = 0.0
+                if partner_conns and self.rules.enable_diff_pair_coupling:
+                    conn, coupled_gap = self._coupled_pair_connection(
+                        net_name, pa, pb, partner_conns[-1], copper_grid, rule
+                    )
+                    if conn is None:
+                        stats.diff_pairs_fallback += 1
+                if conn is None:
+                    conn = self._route_single_connection(
+                        net_name=net_name, pad_a=pa, pad_b=pb,
+                        copper_grid=copper_grid, rule=rule,
+                        hist_weight=hist_w, si_weight=si_w,
+                        via_cost_override=cur_via_cost,
+                        tight=use_tight,
+                    )
                 # Never relax clearance below 0.20mm; if a connection fails on a via-enabled board,
                 # immediately unlock unrestricted adaptive via routing!
                 if conn is None and self.allow_vias and not via_unlocked:
@@ -1073,7 +1275,11 @@ class OhmiesRouter:
                     if conn.vias and self.allow_vias:
                         via_unlocked = True
                         cur_via_cost = 6.0
+                    if coupled_gap > 0.0:
+                        stats.diff_pairs_coupled += 1
+                        stats.achieved_diff_gaps_mm[net_name] = round(coupled_gap, 3)
                     routed.append(conn)
+                    routed_by_net.setdefault(net_name, []).append(conn)
                     self._commit_connection(copper_grid, conn)
                 else:
                     failed.append((net_name, pa, pb))
