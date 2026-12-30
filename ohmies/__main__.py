@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .adaptive_advisor import apply_adaptive_profile, format_adaptive_profile_text
 from .gpu_backend import ComputeBackend
+from .intent import IntentError, apply_intent, describe_intent, find_intent, load_intent
 from .jlcpcb import apply_jlcpcb_rules, audit_jlcpcb, format_jlcpcb_report_text
 from .kicad_sexpr import load_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
 from .models import DesignRules
@@ -32,10 +33,21 @@ def _cmd_gpu_info(args: argparse.Namespace) -> int:
 
 def _cmd_route(args: argparse.Namespace) -> int:
     board = load_kicad_pcb(args.input)
-    layer_count = args.layers or len(board.copper_layers)
+    intent = None
+    intent_path = None
+    if not args.no_intent:
+        intent_path = Path(args.intent) if args.intent else find_intent(Path(args.input))
+    if intent_path is not None:
+        try:
+            intent = load_intent(intent_path)
+        except IntentError as exc:
+            print(f"Ohmies: {exc}", file=sys.stderr)
+            return 2
+    layer_count = args.layers or (intent.layers if intent and intent.layers else len(board.copper_layers))
     stackup = stackup_for_layers(layer_count, er=args.er, copper_oz=args.copper_oz)
+    grid_step = args.grid if args.grid is not None else (intent.grid_step_mm if intent and intent.grid_step_mm else 0.125)
     rules = DesignRules(
-        grid_step_mm=args.grid,
+        grid_step_mm=grid_step,
         max_ripup_iterations=args.iterations,
         allow_vias=(layer_count > 1),
         prefer_gpu=(not args.cpu),
@@ -48,7 +60,24 @@ def _cmd_route(args: argparse.Namespace) -> int:
     )
     classify_nets(board, stackup, rules)
     prof = apply_adaptive_profile(board, stackup, rules)
-    router = OhmiesRouter(board, stackup, rules)
+    intent_notes: list[str] = []
+    if intent is not None:
+        try:
+            intent_notes = apply_intent(board, intent)
+        except IntentError as exc:
+            print(f"Ohmies: {exc}  ({intent_path})", file=sys.stderr)
+            return 2
+    reroute = list(args.reroute or [])
+    if intent is not None:
+        reroute += [n for n in intent.reroute_nets if n not in reroute]
+    router = OhmiesRouter(
+        board,
+        stackup,
+        rules,
+        preserve_existing_copper=(not args.ignore_existing_copper),
+        reroute_nets=reroute,
+        route_nets=(intent.route_nets if intent is not None else None),
+    )
     tracks, vias, stats = router.route()
     report = analyze_signal_integrity(board, stackup, rules)
     audit = audit_board_standards(board, stackup, rules)
@@ -69,7 +98,17 @@ def _cmd_route(args: argparse.Namespace) -> int:
     print(f"  Runtime:     {stats.runtime_ms:.1f} ms (GPU kernels: {stats.gpu_kernel_ms:.1f} ms)")
     print(f"  SI Score:    {report.score}/100  |  Standards: {audit.overall_score}/100")
     print(f"  Congestion:  {prof.congestion_level} ({prof.pad_density_per_cm2:.1f} pads/cm²)  |  IPC-7351B: {prof.recommended_density_tier}")
+    if stats.existing_tracks_kept or stats.existing_vias_kept or stats.preserved_nets:
+        print(
+            f"  Existing:    {stats.existing_tracks_kept} track(s), {stats.existing_vias_kept} via(s) kept"
+            f" ({stats.existing_length_mm:.2f} mm) · {len(stats.preserved_nets)} net(s) already routed"
+            + (f" · re-routed: {', '.join(stats.rerouted_nets)}" if stats.rerouted_nets else "")
+        )
     print(f"  Reports:     {md_path}, {json_path}")
+    if intent is not None:
+        print(f"  Intent:      {describe_intent(intent)}  ({intent_path})")
+        for note in intent_notes:
+            print(f"    - {note}")
     return 0 if stats.routed_connections == stats.total_connections else 2
 
 
@@ -127,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     p_route.add_argument("--layers", type=int, choices=[1, 2, 3, 4], default=None)
     p_route.add_argument("--er", type=float, default=4.4)
     p_route.add_argument("--copper-oz", type=float, default=1.0)
-    p_route.add_argument("--grid", type=float, default=0.125)
+    p_route.add_argument("--grid", type=float, default=None)
     p_route.add_argument("--iterations", type=int, default=12)
     p_route.add_argument("--clearance", type=float, default=0.20)
     p_route.add_argument("--signal-width", type=float, default=0.25)
@@ -136,6 +175,30 @@ def main(argv: list[str] | None = None) -> int:
     p_route.add_argument("--via-cost", type=float, default=18.0)
     p_route.add_argument("--no-match", action="store_true")
     p_route.add_argument("--cpu", action="store_true")
+    p_route.add_argument(
+        "--reroute",
+        action="append",
+        default=None,
+        metavar="NET",
+        help="Re-route this net from scratch even if the board already has copper on it (repeatable). "
+        "Copper on every other net is kept as it is.",
+    )
+    p_route.add_argument(
+        "--intent",
+        default=None,
+        metavar="FILE",
+        help="Intent file to apply (default: ohmies.intent.json beside the board, if there is one).",
+    )
+    p_route.add_argument(
+        "--no-intent",
+        action="store_true",
+        help="Ignore any intent file beside the board.",
+    )
+    p_route.add_argument(
+        "--ignore-existing-copper",
+        action="store_true",
+        help="Throw away the tracks and vias already on the board and route the whole board again (old behaviour).",
+    )
     p_route.set_defaults(func=_cmd_route)
 
     p_place = sub.add_parser("place", help="Circuit-aware auto-placement of footprints in a .kicad_pcb file")
@@ -166,6 +229,29 @@ def main(argv: list[str] | None = None) -> int:
     p_jlc.add_argument("input")
     p_jlc.add_argument("--layers", type=int, choices=[1, 2, 3, 4], default=None)
     p_jlc.set_defaults(func=_cmd_jlc_audit)
+
+    def _cmd_intent_check(args: argparse.Namespace) -> int:
+        board = load_kicad_pcb(args.input)
+        path = Path(args.intent) if args.intent else find_intent(Path(args.input))
+        if path is None:
+            print(f"Ohmies: no intent file beside {args.input} (looked for {Path(args.input).stem}.ohmies.intent.json and ohmies.intent.json)")
+            return 1
+        try:
+            intent = load_intent(path)
+            notes = apply_intent(board, intent)
+        except IntentError as exc:
+            print(f"Ohmies: {exc}", file=sys.stderr)
+            return 1
+        print(f"Intent OK: {path}")
+        print(f"  {describe_intent(intent)}")
+        for note in notes:
+            print(f"  - {note}")
+        return 0
+
+    p_intent = sub.add_parser("intent", help="Validate the intent file beside a board and show what it sets")
+    p_intent.add_argument("input")
+    p_intent.add_argument("--intent", default=None, metavar="FILE")
+    p_intent.set_defaults(func=_cmd_intent_check)
 
     args = parser.parse_args(argv)
     return int(args.func(args))

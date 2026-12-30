@@ -19,10 +19,11 @@ import math
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 
+from .connectivity import analyse_copper
 from .copper_pour import rasterize_polygon_mask
 from .gpu_backend import ComputeBackend
 from .router_accel import (
@@ -158,6 +159,9 @@ class OhmiesRouter:
         backend: Optional[ComputeBackend] = None,
         progress_callback: Optional[Callable[[str, float], None]] = None,
         cancel_event: Optional[threading.Event] = None,
+        preserve_existing_copper: bool = True,
+        reroute_nets: Optional[Iterable[str]] = None,
+        route_nets: Optional[Iterable[str]] = None,
     ):
         self.board = board
         self.stackup = stackup
@@ -166,6 +170,16 @@ class OhmiesRouter:
         self.progress_callback = progress_callback
         self.cancel_event = cancel_event
         self._last_emit_ts = 0.0
+
+        # Copper already on the board before this run (a hand edit, or an earlier Ohmies run).
+        # Kept by default, treated as obstacles for every other net, and never re-routed unless
+        # the net is named in reroute_nets.
+        self.preserve_existing_copper = bool(preserve_existing_copper)
+        self._existing_tracks: List[Track] = list(board.tracks) if self.preserve_existing_copper else []
+        self._existing_vias: List[Via] = list(board.vias) if self.preserve_existing_copper else []
+        self._reroute_nets: Set[str] = set(reroute_nets or ())
+        # When set, only these nets are routed; copper on every other net is left alone.
+        self._route_nets: Optional[Set[str]] = set(route_nets) if route_nets else None
 
         self.x0, self.y0, self.x1, self.y1 = board.bounds()
         bw = max(5.0, self.x1 - self.x0)
@@ -211,6 +225,29 @@ class OhmiesRouter:
                 self._layer_base[z] = 4.5
 
         self._build_static_maps()
+        # Every search starts from this grid: pads plus the copper already on the board.
+        self._base_grid = self._build_base_grid()
+
+    def _build_base_grid(self) -> np.ndarray:
+        """Pad grid plus existing copper, so a search treats that copper as real.
+
+        Existing copper of a net being re-routed is left out: the whole point of naming a
+        net for re-routing is that its old copper goes away.
+        """
+        grid = self._pad_net_grid.copy()
+        for tr in self._existing_tracks:
+            if not tr.net_name or tr.net_name in self._reroute_nets:
+                continue
+            z = self.stackup.layer_index(tr.layer)
+            if 0 <= z < self.nz:
+                self._rasterize_segment(
+                    grid, z, tr.x1_mm, tr.y1_mm, tr.x2_mm, tr.y2_mm, tr.width_mm, self._net_id(tr.net_name)
+                )
+        for v in self._existing_vias:
+            if not v.net_name or v.net_name in self._reroute_nets:
+                continue
+            self._rasterize_via(grid, v.x_mm, v.y_mm, v.diameter_mm, self._net_id(v.net_name))
+        return grid
 
     def _emit(self, msg: str, frac: float, force: bool = False) -> None:
         if not self.progress_callback:
@@ -366,6 +403,36 @@ class OhmiesRouter:
             chosen = remaining.pop(best_i)
             edges.append((best_a, chosen))
             in_tree.append(chosen)
+        return edges
+
+    def _build_island_connections(self, islands: List[List[Pad]]) -> List[Tuple[Pad, Pad]]:
+        """Connect separate islands of one net, nearest pad pair first.
+
+        Used when a net is partly routed already: each island is treated as one node, so the
+        run bridges the gaps and leaves the copper inside an island alone.
+        """
+        groups = [g for g in islands if g]
+        if len(groups) < 2:
+            return []
+        in_tree = [groups[0]]
+        remaining = [list(g) for g in groups[1:]]
+        edges: List[Tuple[Pad, Pad]] = []
+        while remaining:
+            best_d = 1e18
+            best_pa: Optional[Pad] = None
+            best_pb: Optional[Pad] = None
+            best_i = 0
+            for i, group in enumerate(remaining):
+                for src in in_tree:
+                    for pa in src:
+                        for pb in group:
+                            d = math.hypot(pb.x_mm - pa.x_mm, pb.y_mm - pa.y_mm)
+                            if d < best_d:
+                                best_d, best_pa, best_pb, best_i = d, pa, pb, i
+            if best_pa is None or best_pb is None:
+                break
+            edges.append((best_pa, best_pb))
+            in_tree.append(remaining.pop(best_i))
         return edges
 
     def _pad_cells(self, pad: Pad) -> List[Tuple[int, int, int]]:
@@ -831,7 +898,7 @@ class OhmiesRouter:
             self._rasterize_via(copper_grid, v.x_mm, v.y_mm, v.diameter_mm, nid)
 
     def _rebuild_copper_grid(self, connections: List[RoutedConnection]) -> np.ndarray:
-        grid = self._pad_net_grid.copy()
+        grid = self._base_grid.copy()
         for conn in connections:
             self._commit_connection(grid, conn)
         return grid
@@ -903,10 +970,26 @@ class OhmiesRouter:
 
         all_tasks: List[Tuple[int, float, str, Pad, Pad]] = []
         routable_nets = self.board.routable_nets()
+        if self._route_nets is not None:
+            routable_nets = [n for n in routable_nets if n in self._route_nets]
+        connectivity = analyse_copper(self.board) if (self._existing_tracks or self._existing_vias) else None
+        preserved_nets: List[str] = []
+        rerouted_nets: List[str] = []
         for net_name in routable_nets:
             pads = self.board.pads_for_net(net_name)
             rule = self.board.net_rules.get(net_name, NetRule(net_name=net_name))
-            for pa, pb in self._build_mst_connections(pads):
+            islands: List[List[Pad]] = []
+            if connectivity is not None:
+                if net_name in self._reroute_nets:
+                    rerouted_nets.append(net_name)
+                elif connectivity.fully_connected(net_name):
+                    # Already joined by copper on the board: leave it exactly as it is.
+                    preserved_nets.append(net_name)
+                    continue
+                else:
+                    islands = connectivity.groups_for(net_name)
+            pairs = self._build_island_connections(islands) if len(islands) > 1 else self._build_mst_connections(pads)
+            for pa, pb in pairs:
                 d = math.hypot(pb.x_mm - pa.x_mm, pb.y_mm - pa.y_mm)
                 all_tasks.append((rule.priority, d, net_name, pa, pb))
 
@@ -917,7 +1000,16 @@ class OhmiesRouter:
             gpu_device=self.backend.info.device_name,
             total_nets=len(routable_nets),
             total_connections=len(all_tasks),
+            preserved_nets=list(preserved_nets),
+            rerouted_nets=list(rerouted_nets),
         )
+        if preserved_nets:
+            self._emit(
+                f"Keeping copper already on the board · {len(preserved_nets)} net(s) already routed · "
+                f"{len(self._existing_tracks)} track(s), {len(self._existing_vias)} via(s)",
+                0.01,
+                force=True,
+            )
 
         best_connections: List[RoutedConnection] = []
         best_failed: List[Tuple[str, Pad, Pad]] = [(t[2], t[3], t[4]) for t in all_tasks]
@@ -936,7 +1028,7 @@ class OhmiesRouter:
                 f"Pass {iteration + 1}/{max_iters} ({mode_tag}) · {self.backend.info.device_name} · {worker_count()} CPU threads",
                 iteration / max(1, max_iters),
             )
-            copper_grid = self._pad_net_grid.copy()
+            copper_grid = self._base_grid.copy()
             routed: List[RoutedConnection] = []
             failed: List[Tuple[str, Pad, Pad]] = []
             hist_w = 0.0 if iteration == 0 else min(3.5, 0.50 * iteration)
@@ -1148,9 +1240,13 @@ class OhmiesRouter:
                                 net_len[m] = sum(t.length_mm for cc in net_conns[m] for t in cc.tracks)
                                 break
 
-        final_tracks: List[Track] = []
-        final_vias: List[Via] = []
-        routed_net_set: Set[str] = set()
+        final_tracks: List[Track] = [t for t in self._existing_tracks if t.net_name not in self._reroute_nets]
+        final_vias: List[Via] = [v for v in self._existing_vias if v.net_name not in self._reroute_nets]
+        stats.existing_tracks_kept = len(final_tracks)
+        stats.existing_vias_kept = len(final_vias)
+        stats.existing_length_mm = round(sum(t.length_mm for t in final_tracks), 3)
+        kept_count = len(final_tracks)
+        routed_net_set: Set[str] = set(preserved_nets)
         for c in best_connections:
             final_tracks.extend(c.tracks)
             final_vias.extend(c.vias)
@@ -1172,7 +1268,8 @@ class OhmiesRouter:
         self.board.tracks = final_tracks
         self.board.vias = final_vias
         self._emit(
-            f"{stats.routed_connections}/{stats.total_connections} routed · {stats.total_length_mm:.1f} mm · {stats.total_vias} vias",
+            f"{stats.routed_connections}/{stats.total_connections} routed · {stats.total_length_mm:.1f} mm · "
+            f"{stats.total_vias} vias" + (f" · {kept_count} existing track(s) kept" if kept_count else ""),
             1.0,
             force=True,
         )

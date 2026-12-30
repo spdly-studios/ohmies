@@ -109,6 +109,9 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 
 # Open the standalone 3D RT path-tracing viewer
 <KICAD_PYTHON> -m ohmies view3d [<PCB_FILE_OR_GLB>]
+
+# Check the intent file beside a board and print what it sets
+<KICAD_PYTHON> -m ohmies intent <PCB_FILE>
 ```
 
 ### `route` Flags
@@ -127,6 +130,48 @@ Manual overrides on **Min Clearance**, **Power Trace Width**, **Signal Trace Wid
 | `--via-cost <FLOAT>` | Cost penalty for via transitions |
 | `--no-match` | Disable diff/bus length matching meanders |
 | `--cpu` | Force vectorized NumPy CPU fallback |
+| `--reroute <NET>` | Re-route this net from scratch even if the board already has copper on it (repeatable) |
+| `--ignore-existing-copper` | Throw away the tracks and vias already on the board and route the whole board again |
+| `--intent <FILE>` | Intent file to apply (default: `ohmies.intent.json` beside the board, if present) |
+| `--no-intent` | Ignore any intent file beside the board |
+
+### Routing a board that already has copper
+
+A run keeps the tracks and vias already on the board. They are treated as real copper: an
+obstacle for every other net, a connection target for their own. Nets already joined by that
+copper are not re-routed, and a net that is only partly routed has its islands bridged, so a
+board someone has laid out by hand keeps its hand edits. `--reroute <NET>` names a net whose
+copper should be replaced anyway, and `--ignore-existing-copper` restores the old
+route-the-whole-board behaviour.
+
+Connectivity is decided by `ohmies/connectivity.py`: a union-find over pads, tracks and vias that
+joins them only where the copper actually touches, on a layer the pad or via reaches.
+
+### The intent file
+
+`ohmies.intent.json` beside the board (or `<board>.ohmies.intent.json` for a single board) records
+what cannot be inferred from net names and board measurements:
+
+```json
+{
+  "schema": 1,
+  "layers": 2,
+  "grid_step_mm": 0.125,
+  "route_nets": ["USB_D+", "USB_D-"],
+  "reroute_nets": ["SPI_CLK"],
+  "nets": {
+    "USB_D+": { "width_mm": 0.2, "clearance_mm": 0.2, "diff_partner": "USB_D-", "diff_gap_mm": 0.15, "max_vias": 2 }
+  },
+  "keepouts": [
+    { "name": "ANT", "points_mm": [[2, 2], [12, 2], [12, 8], [2, 8]], "layers": ["*.Cu"], "vias": false }
+  ],
+  "place": { "J1": { "x_mm": 4.0, "y_mm": 15.0, "rotation_deg": 90, "lock": true } }
+}
+```
+
+Unknown keys, nets that are not on the board, and footprint references that do not exist are
+errors that name the closest match, so a typo cannot be silently ignored. Validate a file with
+`python -m ohmies intent <PCB_FILE>`.
 
 ### 3D Viewer Command
 

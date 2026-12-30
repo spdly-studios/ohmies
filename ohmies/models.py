@@ -466,6 +466,12 @@ class RoutingStats:
     length_after_opt_mm: float = 0.0
     net_lengths_mm: Dict[str, float] = field(default_factory=dict)
     net_vias: Dict[str, int] = field(default_factory=dict)
+    # Copper that was already on the board before this run and was kept
+    existing_tracks_kept: int = 0
+    existing_vias_kept: int = 0
+    existing_length_mm: float = 0.0
+    preserved_nets: List[str] = field(default_factory=list)
+    rerouted_nets: List[str] = field(default_factory=list)
 
     @property
     def completion_pct(self) -> float:
