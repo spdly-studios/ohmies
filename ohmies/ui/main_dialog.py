@@ -1103,8 +1103,9 @@ class OhmiesDialog(wx.Dialog):
         ov_txt = f"{pstats.overlaps_remaining} ov, {pstats.drill_conflicts_remaining} drill" if (
             pstats.overlaps_remaining or pstats.drill_conflicts_remaining
         ) else "0 overlaps · 0 drill conflicts"
+        blk_txt = f" · {pstats.blocked_connectors} blocked port(s): {', '.join(pstats.blocked_connector_refs)}" if pstats.blocked_connectors else ""
         self.lbl_status.SetLabel(
-            f"Placed {pstats.components_placed} parts ({out_txt} · {ov_txt}) · "
+            f"Placed {pstats.components_placed} parts ({out_txt} · {ov_txt}{blk_txt}) · "
             f"HPWL {pstats.hpwl_before_mm:.1f} → {pstats.hpwl_after_mm:.1f} mm ({pstats.improvement_pct:+.1f}%)"
         )
 

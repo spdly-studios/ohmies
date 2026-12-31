@@ -288,6 +288,17 @@ class Footprint:
     role: str = "component"
     locked: bool = False
     placement_reason: str = ""
+    # KiCad footprint metadata for circuit-role & mechanical classification
+    lib_id: str = ""
+    descr: str = ""
+    tags: str = ""
+    # Mechanical connector semantics: "", "edge_horizontal", "vertical_header", "internal_header"
+    connector_kind: str = ""
+    # Current world-oriented unit vector pointing from pins/rear toward plug opening
+    mating_dx: Optional[float] = None
+    mating_dy: Optional[float] = None
+    edge_side: str = ""
+    edge_pinned: bool = False
 
     def world_bbox(self, pad_margin_mm: float = 0.0) -> Tuple[float, float, float, float]:
         """Return exact (x0, y0, x1, y1) world courtyard bounding box."""
@@ -325,9 +336,11 @@ class PlacementStats:
     overlaps_remaining: int = 0
     drill_conflicts_remaining: int = 0
     outside_edge_remaining: int = 0
+    blocked_connectors: int = 0
     runtime_ms: float = 0.0
     reasons: Dict[str, str] = field(default_factory=dict)
     outside_refs: List[str] = field(default_factory=list)
+    blocked_connector_refs: List[str] = field(default_factory=list)
 
     @property
     def improvement_pct(self) -> float:

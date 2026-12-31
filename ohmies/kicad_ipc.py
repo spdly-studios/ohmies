@@ -112,11 +112,31 @@ def read_board_via_ipc(kboard) -> BoardModel:
                     fp_layer = lname
             except Exception:
                 pass
-            fmodel = Footprint(ref=ref, value=val, x_mm=round(fx, 4), y_mm=round(fy, 4), angle_deg=frot, layer=fp_layer)
+            fp_def = getattr(fp, "definition", None)
+            lib_id = ""
+            descr = ""
+            tags = ""
+            if fp_def is not None:
+                raw_id = getattr(fp_def, "id", None)
+                if raw_id is not None:
+                    lib = str(getattr(raw_id, "library", "") or "")
+                    name = str(getattr(raw_id, "name", "") or "")
+                    lib_id = f"{lib}:{name}" if (lib and name) else (name or str(raw_id))
+                descr = str(getattr(fp_def, "description", "") or "")
+                raw_tags = getattr(fp_def, "tags", None)
+                if isinstance(raw_tags, (list, tuple)):
+                    tags = " ".join(str(t) for t in raw_tags)
+                elif raw_tags:
+                    tags = str(raw_tags)
+
+            fmodel = Footprint(
+                ref=ref, value=val, x_mm=round(fx, 4), y_mm=round(fy, 4),
+                angle_deg=frot, layer=fp_layer,
+                lib_id=lib_id, descr=descr, tags=tags,
+            )
 
             # Read exact real KiCad courtyard (BL_F_CrtYd / BL_B_CrtYd) from footprint shapes
             crtyd_pts: List[Tuple[float, float]] = []
-            fp_def = getattr(fp, "definition", None)
             def_items = []
             if fp_def is not None:
                 def_items = list(getattr(fp_def, "shapes", []) or []) or list(getattr(fp_def, "items", []) or [])

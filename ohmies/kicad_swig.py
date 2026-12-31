@@ -110,6 +110,22 @@ def read_board_via_swig(pboard) -> BoardModel:
                 layers=layers,
                 angle_deg=float(kp.GetOrientationDegrees()),
             ))
+        lib_id = ""
+        descr = ""
+        tags = ""
+        try:
+            lib_id = str(fp.GetFPIDAsString())
+        except Exception:
+            pass
+        try:
+            descr = str(fp.GetLibDescription())
+        except Exception:
+            pass
+        try:
+            tags = str(fp.GetKeywords())
+        except Exception:
+            pass
+
         footprints.append(Footprint(
             ref=ref,
             value=val,
@@ -124,6 +140,9 @@ def read_board_via_swig(pboard) -> BoardModel:
             crtyd_max_y_mm=c_max_y,
             has_real_courtyard=has_crtyd,
             pad_indices=fp_indices,
+            lib_id=lib_id,
+            descr=descr,
+            tags=tags,
         ))
 
     # Board outline bbox

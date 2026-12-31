@@ -174,15 +174,49 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
     copper_layers.sort(key=lambda x: x[0])
     cu_layer_names = [name for _, name in copper_layers] or ["F.Cu", "B.Cu"]
 
-    # Nets
+    # Nets (KiCad <=9 defines top-level (net code name); KiCad 10 uses inline (net "name"))
     nets: dict[str, int] = {}
     code_to_net: dict[int, str] = {}
+    has_net_table = False
     for net_node in _find_all(root, "net"):
         if len(net_node) >= 3:
+            has_net_table = True
             code = _to_int(net_node[1])
             name = str(net_node[2])
+            if name.startswith("unconnected-"):
+                name = ""
             nets[name] = code
             code_to_net[code] = name
+    if "" not in nets:
+        nets[""] = 0
+        code_to_net[0] = ""
+    next_net_code = [max(nets.values(), default=0) + 1]
+    if next_net_code[0] < 1:
+        next_net_code[0] = 1
+
+    def _decode_net(net_node: Optional[List[Any]]) -> str:
+        if not net_node or len(net_node) < 2:
+            return ""
+        if len(net_node) >= 3:
+            raw = str(net_node[2])
+            name = "" if raw.startswith("unconnected-") else raw
+            if name and name not in nets:
+                code = _to_int(net_node[1], next_net_code[0])
+                nets[name] = code
+                code_to_net[code] = name
+                next_net_code[0] = max(next_net_code[0], code + 1)
+            return name
+        tok = str(net_node[1])
+        if has_net_table and tok.isdigit():
+            raw = code_to_net.get(int(tok), "")
+            return "" if raw.startswith("unconnected-") else raw
+        if not tok or tok.startswith("unconnected-"):
+            return ""
+        if tok not in nets:
+            nets[tok] = next_net_code[0]
+            code_to_net[next_net_code[0]] = tok
+            next_net_code[0] += 1
+        return tok
 
     # Board outline from Edge.Cuts graphic items (preserves true polygon, rects, arcs, circles!)
     edge_pts: List[Tuple[float, float]] = []
@@ -267,6 +301,12 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         frad = math.radians(-frot)
         ca, sa = math.cos(frad), math.sin(frad)
 
+        lib_id = str(fp[1]) if len(fp) >= 2 and isinstance(fp[1], str) else ""
+        descr_n = _find_one(fp, "descr")
+        descr = str(descr_n[1]) if descr_n and len(descr_n) >= 2 else ""
+        tags_n = _find_one(fp, "tags")
+        tags = " ".join(str(t) for t in tags_n[1:]) if tags_n and len(tags_n) >= 2 else ""
+
         ref = ""
         val = ""
         for prop in _find_all(fp, "property"):
@@ -316,12 +356,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
             p_layers = _find_one(pn, "layers")
             layers = [str(l) for l in p_layers[1:]] if p_layers else ["F.Cu"]
 
-            p_net = _find_one(pn, "net")
-            net_name = ""
-            if p_net and len(p_net) >= 3:
-                net_name = str(p_net[2])
-            elif p_net and len(p_net) >= 2:
-                net_name = code_to_net.get(_to_int(p_net[1]), "")
+            net_name = _decode_net(_find_one(pn, "net"))
 
             fp_pad_indices.append(len(pads))
             pads.append(Pad(
@@ -353,6 +388,14 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                             if len(xy) >= 3:
                                 lx, ly = _to_float(xy[1]), _to_float(xy[2])
                                 crtyd_pts.append((fx + lx * ca - ly * sa, fy + lx * sa + ly * ca))
+                elif gname == "fp_circle":
+                    cn = _find_one(gn, "center")
+                    en = _find_one(gn, "end")
+                    if cn and en and len(cn) >= 3 and len(en) >= 3:
+                        cx_l, cy_l = _to_float(cn[1]), _to_float(cn[2])
+                        rad = math.hypot(_to_float(en[1]) - cx_l, _to_float(en[2]) - cy_l)
+                        for ox_l, oy_l in ((cx_l - rad, cy_l - rad), (cx_l + rad, cy_l + rad)):
+                            crtyd_pts.append((fx + ox_l * ca - oy_l * sa, fy + ox_l * sa + oy_l * ca))
                 else:
                     for tag in ("start", "end", "center", "mid"):
                         tn = _find_one(gn, tag)
@@ -388,6 +431,9 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
             crtyd_max_y_mm=c_max_y,
             has_real_courtyard=has_crtyd,
             pad_indices=fp_pad_indices,
+            lib_id=lib_id,
+            descr=descr,
+            tags=tags,
         ))
 
     # Tracks
@@ -399,9 +445,8 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         l_n = _find_one(seg, "layer")
         net_n = _find_one(seg, "net")
         if s_n and e_n and w_n and l_n:
-            net_code = _to_int(net_n[1]) if net_n and len(net_n) >= 2 else 0
             tracks.append(Track(
-                net_name=code_to_net.get(net_code, ""),
+                net_name=_decode_net(net_n),
                 layer=str(l_n[1]),
                 x1_mm=_to_float(s_n[1]),
                 y1_mm=_to_float(s_n[2]),
@@ -419,9 +464,8 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         ly_n = _find_one(vn, "layers")
         net_n = _find_one(vn, "net")
         if at_n and len(at_n) >= 3:
-            net_code = _to_int(net_n[1]) if net_n and len(net_n) >= 2 else 0
             vias.append(Via(
-                net_name=code_to_net.get(net_code, ""),
+                net_name=_decode_net(net_n),
                 x_mm=_to_float(at_n[1]),
                 y_mm=_to_float(at_n[2]),
                 diameter_mm=_to_float(sz_n[1], 0.6) if sz_n else 0.6,
@@ -656,8 +700,13 @@ def save_placed_kicad_pcb(
             if fp_depth <= 0:
                 if cur_ref and cur_ref in by_ref and at_idx is not None:
                     fp = by_ref[cur_ref]
-                    indent = lines[at_idx][: len(lines[at_idx]) - len(lines[at_idx].lstrip())]
-                    lines[at_idx] = f"{indent}(at {fp.x_mm:.4f} {fp.y_mm:.4f} {fp.angle_deg:.2f})"
+                    if not fp.locked:
+                        lines[at_idx] = re.sub(
+                            r'\(at\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)?',
+                            f"(at {fp.x_mm:.4f} {fp.y_mm:.4f} {fp.angle_deg:.2f}",
+                            lines[at_idx],
+                            count=1,
+                        )
                 in_fp = False
 
     dst.parent.mkdir(parents=True, exist_ok=True)
