@@ -233,3 +233,8 @@ bisection (`≤ 0.03 mm` error target) in `_try_add_length_meander`.
   (was `0.225 mm` skew, `0.50 mm` gap) vs independent `skew: 0.000163 mm, meanders: 1` (was `0.413 mm`).
 
 **Tests.** `tests/test_router_cost_model.py` (9 tests) and `tests/test_diff_pair_coupling.py` (6 tests).
+
+**Branch.** The commit-time comparison held on `layer-choice-candidates` (61554d2, de80ab5) is
+superseded by `_choose_best_route` here: main has no `_choose_commit_candidate` and no `layer_only`
+argument, and a trial merge conflicts in `ohmies/router.py`. The branch is still unmerged and
+untouched, and its test imports a `DesignRules.commit_layer_choice` field that main does not have.

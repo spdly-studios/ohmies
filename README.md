@@ -163,8 +163,8 @@ In KiCad 10 PCB Editor:
 <KICAD_PYTHON> -m pytest -v
 ```
 
-Current pytest coverage contains **93 test functions** and **95 collected
-cases** across **19 test files** (the 3-layer E2E route test is parametrized
+Current pytest coverage contains **105 test functions** and **107 collected
+cases** across **20 test files** (the 3-layer E2E route test is parametrized
 over 2, 3, and 4 layers). Coverage includes auto-placement and placer hygiene,
 NPTH-safe IC detection, keepout rigid transforms, IPC 3D-model preservation and
 locked-item safety, router cost-model and via-discipline guarantees, diff-pair
@@ -228,7 +228,7 @@ and end-to-end KiCad DRC checks.
 │   ├── raytracer/               # WGPU 3D PCB mesh loading, BVH & path-tracing engine
 │   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
 ├── test_boards/                 # Synthetic verification boards
-└── tests/                       # 93 test functions / 95 collected cases (19 files)
+└── tests/                       # 105 test functions / 107 collected cases (20 files)
 ```
 
 ---
