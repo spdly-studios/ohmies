@@ -2,24 +2,24 @@
 
 - **Stackup:** 1L Standard FR-4 (1.6mm, 1oz) (1 layer)
 - **SI Health Score:** **75 / 100**
-- **Total Trace Length:** 455.65 mm
+- **Total Trace Length:** 455.60 mm
 - **Total Vias:** 0
-- **Max Power IR Drop:** 251.23 mV
+- **Max Power IR Drop:** 251.16 mV
 - **Max Diff Pair Skew:** 0.000 mm
-- **Max Parallel Crosstalk (<3W):** 39.32 mm
+- **Max Parallel Crosstalk (<3W):** 20.23 mm
 - **Warnings / Errors:** 2 / 1
 
 ## Per-Net Metrics
 
 | Net | Role | Width (mm) | Length (mm) | Vias | Layers | Z0 Target/Ach (Ω) | Delay (ps) | IR Drop (mV) | XTalk (mm) |
 | --- | --- | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: |
-| GND | ground | 0.593 | 155.21 | 0 | F.Cu | - | 855.1 | 251.2 | 39.3 |
+| GND | ground | 0.593 | 155.16 | 0 | F.Cu | - | 854.9 | 251.2 | 20.2 |
 | CLK_50R | impedance | 0.950 | 11.37 | 0 | F.Cu | 50 / 53.9 | 62.9 | 0.3 | 4.3 |
 | RF_ANT | impedance | 0.950 | 8.12 | 0 | F.Cu | 50 / 53.9 | 44.9 | 0.2 | 0.0 |
-| 3V3 | power | 0.500 | 47.13 | 0 | F.Cu | - | 259.4 | 37.1 | 39.3 |
-| 5V | power | 0.500 | 34.13 | 0 | F.Cu | - | 187.9 | 33.6 | 7.8 |
-| VIN | power | 0.529 | 12.86 | 0 | F.Cu | - | 70.8 | 18.0 | 0.0 |
-| CS_A | signal | 0.300 | 15.28 | 0 | F.Cu | - | 84.0 | 1.2 | 15.3 |
+| 3V3 | power | 0.500 | 47.13 | 0 | F.Cu | - | 259.4 | 27.8 | 20.2 |
+| 5V | power | 0.500 | 34.13 | 0 | F.Cu | - | 187.9 | 26.9 | 11.3 |
+| VIN | power | 0.500 | 12.86 | 0 | F.Cu | - | 70.8 | 12.7 | 0.0 |
+| CS_A | signal | 0.300 | 15.28 | 0 | F.Cu | - | 84.0 | 1.2 | 4.3 |
 | CS_B | signal | 0.300 | 14.06 | 0 | F.Cu | - | 77.2 | 1.1 | 0.0 |
 | IRQ_N | signal | 0.300 | 27.56 | 0 | F.Cu | - | 151.4 | 2.3 | 0.0 |
 | LED0 | signal | 0.300 | 7.30 | 0 | F.Cu | - | 40.1 | 0.6 | 0.0 |

@@ -33,7 +33,7 @@ path-traced PCB viewer.
 - **True `Edge.Cuts` polygon containment**: Handles rectangles, chained segments, arcs, circles, and chamfered/L-shaped polygons so every unlocked footprint stays strictly inside your configured edge margin.
 - **Exact asymmetric courtyards**: Uses real KiCad `F.CrtYd` / `B.CrtYd` bounds to prevent overlapping courtyards and merged drill holes.
 - **Functional floorplanning**: Netlist-driven edge connectors ordered by the pins they connect to, protection devices beside connectors, power-stage flow (`regulator → inductor → bulk caps`), `anchor_ic` selection (NPTH-safe so modules like ESP32 DevKit are never misclassified as mounting holes), crystals/load caps against the clock pins, and 1-to-1 decoupling caps that report the loop inductance of each pair in nH.
-- **Multi-objective refine**: weighted HPWL (clock 3.0, high-speed 2.4, analog 1.8, power 1.5, ground 0.8) plus ratsnest crossings, a four-orientation search per footprint, and a deterministic annealing pass over moves, rotations, and same-size swaps (`compute_hpwl`, `_anneal_refine`, `_optimize_rotation_for_hpwl`). Every accepted move stays inside Edge.Cuts with no courtyard overlap and no drill conflict.
+- **Multi-objective refine**: weighted HPWL (clock 3.0, high-speed 2.4, analog 1.8, power 1.5, ground 0.8) plus shared `mst_edges` ratsnest crossings (skipping GND and `>20`-pad global rails), a four-orientation search per footprint, zero-drift snapshot/restore (`_snapshot_fp`, `_restore_fp`), and a deterministic annealing pass (`_anneal_refine`) with move-delta-scaled temperature, incremental per-net HPWL caching, tethered decoupling/load caps (`max(4.5, dist + 1.0)`), and role-safe swaps that never displace decoupling/load caps, crystals, regulators, switches, connectors, mounting holes, or the anchor IC. Every accepted move stays inside Edge.Cuts with no courtyard overlap and no drill conflict; Step 16 nudges passives off locked anchor ICs/keepouts and Step 22 verifies residuals across all footprints at the caller's edge margin.
 - **Rigid keepout synchronization**: Footprint-embedded keepout polygons (e.g., ESP32 RF antenna zones) move and rotate rigidly with their parent footprint during placement, preview, routing, pouring, and silkscreen.
 
 ### 2. Universal GPU + CPU 1–4 Layer Router (`ohmies/router.py`, `ohmies/gpu_backend.py`)
@@ -41,14 +41,16 @@ path-traced PCB viewer.
   1. **WebGPU / WGSL (`wgpu`)** — tries every discovered hardware adapter in priority order: Discrete GPUs (NVIDIA, AMD, Intel Arc) via Vulkan / Metal / D3D12 → Integrated GPUs (Intel, AMD, Apple Silicon) → OpenGL / GLES.
   2. **CUDA (`cupy`)** — optional fallback if installed and no WebGPU adapter initializes.
   3. **Vectorized NumPy CPU fallback** — guaranteed universal on Windows, Linux, and macOS (x86/ARM) with zero GPU drivers required.
-- **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes, H/V discipline protecting inner planes on 3L–4L, and strict **0-via enforcement in 1L mode**.
-- **Cost fields per expansion**: clearance/keepout block mask, crosstalk proximity field scaled by an SI weight that decays across passes, via cost, and bend cost. Connections that fail a pass move to the front of the next one and raise the history cost around them.
-- **Length matching**: trombone meanders on the shorter side of differential pairs and matched bus groups, within the configured tolerance.
-- **Differential pairs routed as pairs**: the second side is laid beside the first at the gap the impedance solver chose, offset sideways and re-checked against every other net, so the run stays parallel and the meander pass has almost no skew left to fix. When the offset has no room the pair falls back to independent routing and says so (`--no-diff-coupling` turns it off).
+- **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes (`scipy.ndimage.label` excludes the target pad's full connected copper island), neutral direction penalties on 1L/2L (`1.28×` H/V discipline only on 3L+ with reference planes), and strict **0-via enforcement in 1L mode**.
+- **Via discipline & layer rules**: keeps the configured via cost consistent across primary passes (rescue uses `max(12.0, via_cost * 0.65)`), compares 0-via single-layer routes against mixed-layer routes (accepting single-layer when `len <= mixed * 1.15 + 1.0 mm`, or `1.25 + 1.5 mm` for primary diff-pair legs), honors `NetRule.preferred_layers` (soft `+2.0` penalty) and `NetRule.max_vias == 0` (no vias on primary passes), performs `cost_grid`-aware backtracking with full-span keepout checks, and collapses consecutive multi-layer hops at the same `(x, y)` into one through-hole via. Polish reroutes up to 40 via-using or detoured connections.
+- **Cost fields per expansion**: clearance/keepout block mask, crosstalk proximity field scaled by an SI weight that decays across passes, via cost, and bend cost, computed directly in NumPy without dead congestion arrays. Connections that fail a pass move to the front of the next one and raise the history cost around them (excluding pad cells).
+- **Length matching**: trombone meanders on the shorter side of differential pairs and matched bus groups, using chamfer-compensated height bisection (targeting `≤ 0.03 mm` error), edge margins, post-chamfer clearance checks, and grid rebuilds after each accepted meander.
+- **Differential pairs routed as pairs**: the second side is laid beside the first at the gap the impedance solver chose, offset sideways and verified with exact segment-segment clearance (`_seg_seg_distance_mm`) plus self-intersection checks instead of double-quantized grid masking, so the run stays parallel and the meander pass has almost no skew left to fix. Coupled pairs are protected during polish and rescue, winning-pass coupled/fallback counts are committed accurately, and when the offset has no room the pair falls back to independent routing and says so (`--no-diff-coupling` turns it off).
 - **Re-routes a board that already has copper**: tracks and vias already on the board are kept, treated as obstacles for every other net and as connection targets for their own, so a second run only fills the gaps and never throws away a hand edit (`ohmies/connectivity.py`). `--reroute <NET>` names a net to replace anyway.
 - **A DRC fix pass**: width and clearance findings are repaired in bounded rounds - a narrow track is widened to its rule, a clearance violation is cleared by re-routing the shorter of the two nets on its own - and each repair is re-checked before it is kept (`ohmies/drc_fix.py`). Anything it cannot repair is reported with the reason, never silently dropped.
 - **Per-project intent file**: `ohmies.intent.json` beside the board sets net width, clearance, layers, diff pairing and gap, keepouts, fixed parts, and which nets a run may touch (`ohmies/intent.py`). Unknown keys and unknown net names are errors, not silent no-ops.
 - **Clean 45° geometry**: Bend-aware backtracking, full-span octilinear shortcutting, iterative double-turn collapse, chamfering, and collinear merging.
+- **3D-model-safe KiCad Apply & S-expr safety**: On `kipy` 0.9.3, live IPC updates skip untouched footprints/silkscreen, restore any `Footprint3DModel` (library or local) or extra definition items stripped by `orientation.setter`, verify serialized model payloads before `push_commit` (dropping the commit on any loss), preserve locked tracks/vias and real via spans, track per-stage dirty flags, and apply all dirty stages in one undoable commit (`apply_all_via_ipc`). Standalone `.kicad_pcb` writes use quote-aware S-expression parsing, KiCad 10 inline `(net "name")` preservation, atomic temp-file replacement, idempotent `Ohmies_*`/`ViaPath_*` pours, and `save_silkscreen_kicad_pcb`.
 
 ### 3. Design Config Sets (`ohmies/fab_presets.py`, `ohmies/jlcpcb.py`)
 Select presets directly from the **CONFIG SET** dropdown on the **Board** tab without silently overwriting manual edits:
@@ -86,6 +88,7 @@ Select presets directly from the **CONFIG SET** dropdown on the **Board** tab wi
 - **Separate KiCad action**: **Ohmies 3D RT** opens the current PCB through the IPC API.
 - **Standalone mode**: `ohmies view3d <PATH>` loads a `.kicad_pcb` or `.glb`.
 - **GPU visualization**: progressive WGPU path tracing uses the raytracer mesh/BVH scene pipeline, with orbit, pan, zoom, lighting, mask, and camera controls.
+- **Collision-free GLB cache & fallback indicator**: exported GLBs are cached by SHA-1 of resolved board path, `mtime_ns`, and file size (`glb_cache_path_for_board`), stale target files are cleared before `kicad-cli` export, and an amber `FALLBACK · N TRIS` badge / `WARNING:` status appears whenever the viewer falls back to procedural 3D boxes.
 
 ---
 
@@ -141,6 +144,12 @@ In KiCad 10 PCB Editor:
 # Run JLCPCB DFM & cost-tier audit
 <KICAD_PYTHON> -m ohmies jlc-audit <PCB_FILE> --layers 2
 
+# Repair width and clearance findings and report the rest
+<KICAD_PYTHON> -m ohmies drc-fix <PCB_FILE> -o <OUTPUT_PCB>
+
+# Validate ohmies.intent.json beside a board
+<KICAD_PYTHON> -m ohmies intent <PCB_FILE>
+
 # Launch interactive Ohmies GUI directly on a board file
 <KICAD_PYTHON> -m ohmies gui <PCB_FILE>
 
@@ -154,12 +163,15 @@ In KiCad 10 PCB Editor:
 <KICAD_PYTHON> -m pytest -v
 ```
 
-Current pytest coverage contains **39 test functions** and **41 collected
-cases** (the 3-layer E2E route test is parametrized over 2, 3, and 4 layers).
-Coverage includes auto-placement, NPTH-safe IC detection, keepout rigid
-transforms, GPU/CPU parity, the raytracer, impedance solvers,
-JLCPCB/PCBWay/Custom config sets, single-bend & border-margin routing,
-silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC checks.
+Current pytest coverage contains **93 test functions** and **95 collected
+cases** across **19 test files** (the 3-layer E2E route test is parametrized
+over 2, 3, and 4 layers). Coverage includes auto-placement and placer hygiene,
+NPTH-safe IC detection, keepout rigid transforms, IPC 3D-model preservation and
+locked-item safety, router cost-model and via-discipline guarantees, diff-pair
+coupling, existing-copper re-routing, DRC repair, intent files, GPU/CPU parity,
+the raytracer, impedance solvers, JLCPCB/PCBWay/Custom config sets, single-bend
+& border-margin routing, silkscreen clearance & IPC angle types, IPC standards,
+and end-to-end KiCad DRC checks.
 
 ---
 
@@ -188,8 +200,11 @@ silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC 
 ├── .nojekyll                    # Serve the site as-is, no Jekyll build
 ├── assets/                      # Transparent logo, screenshots & label_spec.json
 ├── ohmies/
-│   ├── __main__.py              # CLI (gpu-info, place, route, jlc-audit, gui, view3d)
+│   ├── __main__.py              # CLI (gpu-info, place, route, drc-fix, intent, jlc-audit, gui, view3d)
 │   ├── models.py                # Decoupled BoardModel, Pad, Footprint, Track, Via
+│   ├── connectivity.py          # Pad/track/via union-find & shared mst_edges helper
+│   ├── drc_fix.py               # Bounded width & clearance repair pass
+│   ├── intent.py                # ohmies.intent.json schema parser & validator
 │   ├── placer.py                # Auto-placer, Edge.Cuts legalizer & keepout sync
 │   ├── router.py                # 1-4L router, border escape & bend smoothing
 │   ├── router_accel.py          # Vectorized rasterizer & parallel EDT helpers
@@ -213,7 +228,7 @@ silkscreen clearance & IPC angle types, IPC standards, and end-to-end KiCad DRC 
 │   ├── raytracer/               # WGPU 3D PCB mesh loading, BVH & path-tracing engine
 │   └── ui/                      # theme.py, preview_canvas.py, main_dialog.py
 ├── test_boards/                 # Synthetic verification boards
-└── tests/                       # 39 test functions / 41 collected cases
+└── tests/                       # 93 test functions / 95 collected cases (19 files)
 ```
 
 ---

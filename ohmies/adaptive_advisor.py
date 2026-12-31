@@ -45,25 +45,39 @@ class BoardProfile:
 def profile_board(board: BoardModel, stackup: Stackup) -> BoardProfile:
     """Inspect real board geometry, voltages, and signal mix to make adaptive engineering decisions."""
     area_cm2 = max(1.0, (board.width_mm * board.height_mm) / 100.0)
-    pads = board.pads
-    pad_count = len(pads)
+    cu_pads = [p for p in board.pads if any(l.endswith(".Cu") for l in p.layers) and p.pad_type != "np_thru_hole"]
+    pad_count = len(cu_pads)
     density = pad_count / area_cm2
-    smd_count = sum(1 for p in pads if not p.is_through_hole and p.pad_type != "np_thru_hole")
+    smd_count = sum(1 for p in cu_pads if not p.is_through_hole)
     smd_ratio = smd_count / max(1, pad_count)
 
-    # Estimate minimum inter-pad pitch across different-net pads
+    # Compute true minimum different-net inter-pad pitch in O(N log N) for any board size
     min_pitch = 2.54
-    if 2 <= pad_count <= 220:
+    if pad_count >= 2:
+        import numpy as np
+        from scipy.spatial import cKDTree
+
+        coords = np.array([(p.x_mm, p.y_mm) for p in cu_pads], dtype=np.float64)
+        tree = cKDTree(coords)
+        k_q = min(12, pad_count)
+        dists, idxs = tree.query(coords, k=k_q)
+        if k_q == 1:
+            dists = dists[:, np.newaxis]
+            idxs = idxs[:, np.newaxis]
         best = 999.0
         for i in range(pad_count):
-            pi = pads[i]
-            for j in range(i + 1, pad_count):
-                pj = pads[j]
-                if pi.ref != pj.ref and pi.net_name == pj.net_name:
+            pi = cu_pads[i]
+            for pos in range(1, k_q):
+                j = int(idxs[i, pos])
+                d = float(dists[i, pos])
+                if d <= 0.1 or d >= best:
                     continue
-                d = math.hypot(pj.x_mm - pi.x_mm, pj.y_mm - pi.y_mm)
-                if 0.1 < d < best:
-                    best = d
+                pj = cu_pads[j]
+                if pi.net_name and pj.net_name and pi.net_name == pj.net_name:
+                    continue
+                if pi.ref == pj.ref and pi.pad_number and pi.pad_number == pj.pad_number:
+                    continue
+                best = d
         if best < 900.0:
             min_pitch = best
 
@@ -105,9 +119,9 @@ def profile_board(board: BoardModel, stackup: Stackup) -> BoardProfile:
     else:
         grid_mm = 0.175
 
-    # Adaptive clearance driven by IPC-2221B Table 6-1 + JLCPCB 0.15mm/0.20mm sweet spot
+    # Adaptive clearance driven by IPC-2221B Table 6-1 + JLCPCB 0.15 mm sweet spot
     ipc_clr = ipc2221b_min_clearance_mm(max_v, is_internal=False, coated=True)
-    clearance_mm = max(0.20, ipc_clr)
+    clearance_mm = max(0.15, ipc_clr)
 
     # Adaptive via cost & SI weight
     via_cost = 22.0
@@ -169,14 +183,29 @@ def profile_board(board: BoardModel, stackup: Stackup) -> BoardProfile:
     )
 
 
-def apply_adaptive_profile(board: BoardModel, stackup: Stackup, rules: DesignRules) -> BoardProfile:
-    """Profile the board and adapt DesignRules automatically."""
+def apply_adaptive_profile(
+    board: BoardModel,
+    stackup: Stackup,
+    rules: DesignRules,
+    preserve_explicit: bool = False,
+) -> BoardProfile:
+    """Profile the board and adapt DesignRules automatically.
+
+    When ``preserve_explicit`` is True, keep the caller's configured ``grid_step_mm``,
+    ``via_cost``, and non-HV ``default_clearance_mm`` while still raising clearance if
+    IPC-2221B requires more for the board's highest detected voltage rail.
+    """
     prof = profile_board(board, stackup)
-    rules.grid_step_mm = prof.recommended_grid_mm
-    rules.default_clearance_mm = max(rules.default_clearance_mm, prof.recommended_clearance_mm)
-    rules.via_cost = prof.recommended_via_cost if stackup.layer_count > 1 else 999.0
-    rules.max_ripup_iterations = max(rules.max_ripup_iterations, prof.recommended_max_ripup)
-    rules.allow_vias = stackup.layer_count > 1
+    ipc_clr = ipc2221b_min_clearance_mm(prof.max_voltage_v, is_internal=False, coated=True)
+    if preserve_explicit:
+        rules.default_clearance_mm = max(rules.default_clearance_mm, ipc_clr)
+        rules.max_ripup_iterations = max(rules.max_ripup_iterations, prof.recommended_max_ripup)
+    else:
+        rules.grid_step_mm = prof.recommended_grid_mm
+        rules.default_clearance_mm = max(rules.default_clearance_mm, prof.recommended_clearance_mm)
+        rules.via_cost = prof.recommended_via_cost if stackup.layer_count > 1 else 999.0
+        rules.max_ripup_iterations = max(rules.max_ripup_iterations, prof.recommended_max_ripup)
+    rules.allow_vias = stackup.layer_count > 1 and rules.allow_vias
     return prof
 
 

@@ -208,13 +208,17 @@ exits 0 when the board ends clean and 1 when findings remain.
 A pair declared in the net rules (`diff_partner` plus `diff_gap_mm`, or the same keys in the intent
 file) is routed as a pair: the first side routes normally, then the second is laid beside it by
 offsetting the first side's run sideways by the trace width plus the gap. The offset keeps the two
-parallel for the whole run, and it grows in small steps until the path clears every other net, so
-the gap achieved is the declared one or the smallest the clearance rules allow. The run reports both
-counts, so a pair that quietly routed independently cannot pass for a coupled one.
+parallel for the whole run, and it grows in small steps until exact segment-segment clearance
+checks (`_seg_seg_distance_mm`, without double-quantizing the partner track on the grid) and
+self-intersection checks clear every other net, so the gap achieved is the declared one or the
+smallest the clearance rules allow. Coupled pairs are protected during polish and rescue, and the
+winning pass's coupled and fallback counts are committed accurately, so a pair that quietly routed
+independently cannot pass for a coupled one.
 
 When the offset cannot be expressed - the partner changes layer, or every offset is blocked, which
 happens when the pads are not already at the pair's pitch - that pair falls back to independent
-routing plus meanders. `--no-diff-coupling` forces that behaviour for the whole board.
+routing plus chamfer-compensated trombone meanders (targeting `≤ 0.03 mm` error). `--no-diff-coupling`
+forces independent routing for the whole board.
 
 ### 3D Viewer Command
 
@@ -240,11 +244,29 @@ Headless S-expr      ─┘         │
                                 └─> 3D RT Viewer (raytracer/*, ui/viewer3d_window.py)
 ```
 
-All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) use IPC `begin_commit` / `push_commit` so edits are cleanly undoable with `Ctrl+Z`.
+All live KiCad 10 modifications (placement, routing, copper pours, silkscreen) execute through a
+single IPC `begin_commit` / `push_commit` transaction (`apply_all_via_ipc`) so one `Ctrl+Z` undoes
+the entire run. The UI tracks per-stage dirty flags so applying a single stage never overwrites
+unrelated copper, and snapshots/restores full board state on cancel or error. Because `kipy` 0.9.3's
+`FootprintInstance.orientation.setter` strips `Footprint3DModel` and extra definition items even on
+zero-degree writes, `ohmies/kicad_ipc.py` skips untouched footprints and silkscreen, snapshots full
+serialized model bytes before mutation, restores missing extras, and verifies every model survives
+before committing (raising and calling `drop_commit` on any drop or mutation). Locked footprints,
+tracks, and vias plus non-default via layer spans are preserved in both IPC and SWIG adapters;
+SWIG Apply runs on the main wx thread.
+
+Standalone `.kicad_pcb` writes (`ohmies/kicad_sexpr.py`) use quote- and escape-aware parenthesis
+depth scanning, preserve KiCad 10 inline `(net "name")` syntax, skip locked top-level tracks/vias,
+replace `Ohmies_*`/`ViaPath_*` copper pours idempotently, write silkscreen via
+`save_silkscreen_kicad_pcb`, and commit files atomically via temp-file replace.
 
 The separate 3D action (`Ohmies 3D RT`) uses `ipc_entry_3d.py` to open the
 current board in `Ohmies3DWindow` or fall back to standalone loading when the
-IPC API is unavailable.
+IPC API is unavailable. Exported GLBs are cached under a SHA-1 key of resolved
+board path, `mtime_ns`, and file size (`glb_cache_path_for_board`), stale target
+`.glb` files are unlinked before `kicad-cli` export, and an amber
+`FALLBACK · N TRIS` badge / `WARNING:` status is shown whenever the viewer falls
+back to procedural 3D boxes.
 
 ### Placement engine (`ohmies/placer.py`)
 
@@ -254,16 +276,16 @@ IPC API is unavailable.
 2. The largest non-regulator IC becomes the `anchor_ic` and is centred. NPTH-only parts and single-pad `H`/`MH` references are treated as mounting holes and locked.
 3. Connectors are assigned to perimeter edges from the netlist and ordered along each edge by the pins they connect to, so ratsnest wires run parallel with few crossings.
 4. Protection devices go beside their connector, the regulator beside the power input, switching inductors beside the regulator, bulk caps beside the power stage.
-5. Crystals are placed against the clock pins, then their load caps beside the crystal.
-6. Decoupling caps are paired one-to-one with IC power pins (main IC first, then sensor ICs, then regulators), each reporting its distance and loop inductance in nH.
-7. Switches move to an accessible edge; LEDs sit near their driver; remaining passives land at net-weighted centroids.
+5. Crystals are placed against the clock pins, then their load caps beside the crystal (tethered in `critical_pin_pairs` at `max(4.5, dist + 1.0)`).
+6. Decoupling caps are paired one-to-one with IC power pins (main IC first, then sensor ICs, then regulators), tethered at `max(4.5, dist + 1.0)` and reporting distance and loop inductance in nH.
+7. Switches move to an accessible edge; LEDs sit near their driver; remaining passives land at net-weighted centroids, and Step 16 nudges passives off locked anchor ICs and keepouts toward the nearest perimeter side.
 8. Legalization resolves overlaps, drill conflicts, and out-of-outline parts, relaxing the edge margin only if the full margin cannot fit.
-9. A seeded annealing pass minimises weighted HPWL plus ratsnest crossings through moves, 90° rotations, and same-size swaps, with legality checked on every candidate.
-10. A four-orientation search per footprint, a 0.25 mm grid snap, and a rigid transform of footprint-owned keepouts finish the pass. `PlacementStats` reports what is left: overlaps, drill conflicts, and out-of-outline parts.
+9. A seeded annealing pass minimises weighted HPWL (using incremental per-net HPWL caching) plus shared `mst_edges` ratsnest crossings (skipping GND and `>20`-pad global rails). Temperature scales from sampled positive move deltas (`T0 = max(1.5, min(60.0, med_delta / ln(1.6)))`, cooling geometrically to `0.025 × T0`). Role-safe swaps protect `decoupling_cap`, `load_cap`, `crystal`, `power_reg`, `switch`, `connector`, `mounting_hole`, and `anchor_ic` parts; legality is checked on every candidate and rejected moves use zero-drift `_snapshot_fp` / `_restore_fp`.
+10. A four-orientation search per footprint (also using zero-drift snapshot/restore), a 0.25 mm grid snap, and a rigid transform of footprint-owned keepouts finish the pass. Step 22 verifies residual overlaps, drill conflicts, and out-of-outline parts across all footprints (`fps_all`) against the caller's edge margin (`max(0.45, edge_margin_mm - 0.05)`) and reports them in `PlacementStats`.
 
 ### Routing engine (`ohmies/router.py`)
 
-Each net is decomposed into an MST connection list, with decoupling-cap connections favoured so their loop stays short. Tasks are ordered by net priority, then length. Every pass routes the full task list against a fresh copper grid: the wave expansion pays the clearance/keepout block mask, a crosstalk proximity field scaled by an SI weight that decays across passes, the via cost, and the bend cost. Connections that fail are moved to the front of the next pass and raise the history cost around them, which pushes later passes to route around the congested area instead of through it. On 2L–4L a pass starts at the configured via cost and drops it to a low value as soon as one connection cannot be routed without a via. Whatever is still unrouted then gets a rescue phase: a tight exact-clearance retry that may join existing same-net copper, then a blocker-drop attempt that rips up one or two blocking connections, routes the failed net, and reroutes the blockers. A final polish reroutes up to 18 via-using or heavily detoured connections to cut vias or length. The best pass by (routed connections, fewest vias, shortest length) is kept, then geometry is cleaned to octilinear segments and meanders are added to short sides of differential pairs and matched groups.
+Each net is decomposed into an MST connection list, with decoupling-cap connections favoured so their loop stays short. Tasks are ordered by net priority, then length. Every pass routes the full task list against a fresh copper grid: the wave expansion pays the clearance/keepout block mask, a crosstalk proximity field scaled by an SI weight that decays across passes, the via cost, and the bend cost (computed in NumPy without dead congestion arrays). Direction penalties are neutral `(1.0, 1.0)` on 1L/2L and apply the `1.28×` H/V discipline only on 3L+ with reference planes. Connections that fail are moved to the front of the next pass and raise the history cost around them (excluding pad cells). Primary passes hold the configured via cost steady instead of collapsing it mid-run, honor `NetRule.preferred_layers` (soft `+2.0` penalty) and `NetRule.max_vias == 0` (no vias on primary passes, fallback only during rescue), and compare eligible 0-via single-layer routes against mixed-layer routes (accepting the single-layer route when `len <= mixed * 1.15 + 1.0 mm`, or `1.25 + 1.5 mm` for primary diff-pair legs). `_backtrack` accepts `cost_grid` and `allow_vias`, uses unit-consistent edge costs with full-span keepout checks, and `_cells_to_geometry` collapses consecutive multi-layer hops at the same `(x, y)` into one through-hole via. Whatever is still unrouted gets a rescue phase (at `max(12.0, via_cost * 0.65)` when vias are allowed): a tight exact-clearance retry that uses `scipy.ndimage.label` to exclude the target pad's entire connected copper island, then a blocker-drop attempt that rips up one or two non-coupled blocking connections, routes the failed net, and reroutes the blockers. A final polish reroutes up to 40 via-using or heavily detoured non-coupled connections to cut vias or length. The best pass by (routed connections, fewest vias, shortest length) is kept along with its diff-pair coupled/fallback counts, then geometry is cleaned to octilinear segments and chamfer-compensated meanders (targeting `≤ 0.03 mm` error with edge margin, post-chamfer clearance checks, and grid rebuilds) are added to short sides of differential pairs and matched groups.
 
 ---
 
@@ -289,6 +311,7 @@ To publish:
 - **`kicad-cli` DRC unavailable**: Ensure KiCad's `bin` directory is on your system `PATH`.
 - **Silkscreen labels missing or close on dense boards**: Lower **Edge Margin (mm)** on the **Board** tab (default `2.00 mm`) and re-run step `04 SILK`.
 - **Keepouts look offset after placement**: Ensure you are running the latest `ohmies` install (`ohmies/placer.py` rigidly syncs `owner_ref` keepout polygons with moved/rotated footprints).
+- **3D models disappeared after running a stage, or 3D RT shows `FALLBACK · N TRIS`**: Re-run `<KICAD_PYTHON> install_plugin.py` and restart KiCad PCB Editor so the `kipy` 0.9.3 model-preserving single-commit Apply is active. If 3D RT shows the amber fallback badge, verify `kicad-cli` is on `PATH` and the board's footprint 3D model paths resolve.
 - **The 3D RT window does not open**: Install wxPython and WGPU support, then
   verify that a WebGPU-compatible adapter is available. Use
   `<KICAD_PYTHON> -m ohmies view3d <PCB_FILE_OR_GLB>` to test a standalone path.

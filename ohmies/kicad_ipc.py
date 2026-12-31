@@ -98,8 +98,13 @@ def read_board_via_ipc(kboard) -> BoardModel:
     edge_segs_from_fps: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
     edge_pts_from_fps: List[Tuple[float, float]] = []
     try:
-        import math
-        for fp in kboard.get_footprints():
+        raw_fps = list(kboard.get_footprints())
+    except Exception as exc:
+        logger.warning("Error enumerating footprints in IPC: %s", exc)
+        raw_fps = []
+    import math
+    for fp in raw_fps:
+        try:
             ref = str(fp.reference_field.text.value) if hasattr(fp, "reference_field") else ""
             val = str(fp.value_field.text.value) if hasattr(fp, "value_field") else ""
             fx = _safe_to_mm(fp.position.x)
@@ -132,6 +137,7 @@ def read_board_via_ipc(kboard) -> BoardModel:
             fmodel = Footprint(
                 ref=ref, value=val, x_mm=round(fx, 4), y_mm=round(fy, 4),
                 angle_deg=frot, layer=fp_layer,
+                locked=bool(getattr(fp, "locked", False)),
                 lib_id=lib_id, descr=descr, tags=tags,
             )
 
@@ -205,8 +211,8 @@ def read_board_via_ipc(kboard) -> BoardModel:
                 for p in fp_def.pads:
                     if hasattr(p, "id"):
                         pad_ref_map[str(p.id.value)] = ref
-    except Exception:
-        pass
+        except Exception as fp_exc:
+            logger.warning("Skipping malformed footprint in IPC read: %s", fp_exc)
 
     for kp in kboard.get_pads():
         try:
@@ -424,6 +430,7 @@ def read_board_via_ipc(kboard) -> BoardModel:
                 x2_mm=_safe_to_mm(kt.end.x),
                 y2_mm=_safe_to_mm(kt.end.y),
                 width_mm=_safe_to_mm(kt.width),
+                locked=bool(getattr(kt, "locked", False)),
             ))
         except Exception:
             continue
@@ -431,14 +438,32 @@ def read_board_via_ipc(kboard) -> BoardModel:
     vias: List[Via] = []
     for kv in kboard.get_vias():
         try:
+            start_l, end_l = cu_layers[0], cu_layers[-1]
+            ps = getattr(kv, "padstack", None)
+            dr = getattr(ps, "drill", None) if ps is not None else None
+            if dr is not None:
+                try:
+                    sl = getattr(dr, "start_layer", None)
+                    el = getattr(dr, "end_layer", None)
+                    if sl is not None:
+                        sln = str(kboard.get_layer_name(sl))
+                        if sln:
+                            start_l = sln
+                    if el is not None:
+                        eln = str(kboard.get_layer_name(el))
+                        if eln:
+                            end_l = eln
+                except Exception:
+                    pass
             vias.append(Via(
                 net_name=str(kv.net.name) if kv.net else "",
                 x_mm=_safe_to_mm(kv.position.x),
                 y_mm=_safe_to_mm(kv.position.y),
                 diameter_mm=_safe_to_mm(kv.diameter),
                 drill_mm=_safe_to_mm(kv.drill_diameter),
-                start_layer=cu_layers[0],
-                end_layer=cu_layers[-1],
+                start_layer=start_l,
+                end_layer=end_l,
+                locked=bool(getattr(kv, "locked", False)),
             ))
         except Exception:
             continue
@@ -515,129 +540,294 @@ def read_board_via_ipc(kboard) -> BoardModel:
     )
 
 
-def apply_routes_via_ipc(
+def _fp_key(kfp, fallback_ref: str = "") -> str:
+    fid = getattr(kfp, "id", None)
+    if fid is not None:
+        val = getattr(fid, "value", None)
+        if val:
+            return str(val)
+    return fallback_ref
+
+
+def _fp_ref(kfp) -> str:
+    rf = getattr(kfp, "reference_field", None)
+    txt = getattr(rf, "text", None) if rf is not None else None
+    val = getattr(txt, "value", None) if txt is not None else None
+    return str(val) if val is not None else ""
+
+
+def _angle_delta_deg(target_deg: float, current_deg: float) -> float:
+    return ((target_deg - current_deg) + 180.0) % 360.0 - 180.0
+
+
+def _snapshot_fp_models(kfp) -> Optional[List[bytes]]:
+    """Return exact serialized protobuf payloads for every 3D model on `kfp`, or None if absent."""
+    fp_def = getattr(kfp, "definition", None)
+    if fp_def is None or not hasattr(fp_def, "models"):
+        return None
+    out: List[bytes] = []
+    for m in fp_def.models:
+        proto = getattr(m, "proto", None)
+        if proto is not None and hasattr(proto, "SerializeToString"):
+            out.append(proto.SerializeToString())
+        else:
+            out.append(repr(m).encode("utf-8"))
+    return out
+
+
+def _snapshot_fp_extra_items(kfp) -> List[object]:
+    """Snapshot items in `definition.items` that kipy's `orientation.setter` silently drops.
+
+    In `kicad-python` 0.9.3, `FootprintInstance.orientation.setter` rebuilds
+    `definition.items` from only `(Field, Pad, BoardText, Zone, BoardShape)`,
+    deleting every `Footprint3DModel` (both library and local) and `BoardTextBox`.
+    """
+    fp_def = getattr(kfp, "definition", None)
+    if fp_def is None or not hasattr(fp_def, "items"):
+        return []
+    try:
+        from kipy.board_types import BoardShape, BoardText, Field as KField, Pad as KPad, Zone as KZone
+        kept_types = (KField, KPad, BoardText, KZone, BoardShape)
+    except Exception:
+        kept_types = ()
+    extras: List[object] = []
+    for item in fp_def.items:
+        if kept_types and isinstance(item, kept_types):
+            continue
+        if not kept_types and type(item).__name__ not in ("Footprint3DModel", "BoardTextBox"):
+            continue
+        # Clone protobuf-backed items so downstream mutation cannot corrupt the snapshot
+        proto = getattr(item, "proto", None)
+        if proto is not None and hasattr(proto, "SerializeToString"):
+            extras.append((type(item), proto.SerializeToString()))
+        else:
+            extras.append((None, item))
+    return extras
+
+
+def _restore_missing_fp_extras(kfp, saved_extras: List[object]) -> None:
+    """Re-append any 3D models or extra definition items dropped by kipy setters."""
+    if not saved_extras:
+        return
+    fp_def = getattr(kfp, "definition", None)
+    if fp_def is None or not hasattr(fp_def, "items"):
+        return
+    cur_items = list(fp_def.items)
+    cur_sigs = set()
+    for it in cur_items:
+        proto = getattr(it, "proto", None)
+        if proto is not None and hasattr(proto, "SerializeToString"):
+            cur_sigs.add((type(it), proto.SerializeToString()))
+        else:
+            cur_sigs.add((None, id(it)))
+    added = False
+    for cls, payload in saved_extras:
+        if cls is None:
+            if (None, id(payload)) not in cur_sigs:
+                cur_items.append(payload)
+                added = True
+            continue
+        if (cls, payload) not in cur_sigs:
+            restored = cls()
+            restored._proto.ParseFromString(payload)
+            cur_items.append(restored)
+            cur_sigs.add((cls, payload))
+            added = True
+    if added:
+        fp_def.items = cur_items
+
+
+def _verify_models_preserved(
+    kboard,
+    expected_by_key: Dict[str, List[bytes]],
+    ref_by_key: Dict[str, str],
+) -> None:
+    """Re-read footprints inside the uncommitted transaction and abort on any 3D model loss."""
+    if not expected_by_key:
+        return
+    live_by_key: Dict[str, object] = {}
+    for kfp in kboard.get_footprints():
+        live_by_key[_fp_key(kfp, _fp_ref(kfp))] = kfp
+    lost: List[str] = []
+    for key, exp_models in expected_by_key.items():
+        if not exp_models:
+            continue
+        live = live_by_key.get(key)
+        if live is None:
+            lost.append(f"{ref_by_key.get(key, key)} (missing)")
+            continue
+        actual = _snapshot_fp_models(live)
+        if actual != exp_models:
+            lost.append(f"{ref_by_key.get(key, key)} ({len(exp_models)} -> {len(actual or [])} model(s))")
+    if lost:
+        raise RuntimeError(
+            "Aborted KiCad update to protect 3D models — dropped or modified on: "
+            + ", ".join(lost)
+        )
+
+
+def _stage_routes(
     kboard,
     tracks: List[Track],
     vias: List[Via],
     replace_existing: bool = True,
+    route_mode: Optional[str] = None,
 ) -> Tuple[int, int]:
-    """Commit routed tracks and vias into a live KiCad 10 board in one atomic undo step."""
     from kipy.board_types import Track as KTrack, Via as KVia
     from kipy.geometry import Vector2
     from kipy.util.units import from_mm
 
+    mode = route_mode or ("replace_unlocked" if replace_existing else "merge")
     nets_by_name = {str(n.name): n for n in kboard.get_nets()}
-    commit = kboard.begin_commit()
-    try:
-        if replace_existing:
-            existing = list(kboard.get_tracks()) + list(kboard.get_vias())
-            if existing:
-                kboard.remove_items(existing)
+    if mode == "replace_all":
+        existing = list(kboard.get_tracks()) + list(kboard.get_vias())
+        if existing:
+            kboard.remove_items(existing)
+    elif mode == "replace_unlocked":
+        existing = [
+            item for item in (list(kboard.get_tracks()) + list(kboard.get_vias()))
+            if not bool(getattr(item, "locked", False))
+        ]
+        if existing:
+            kboard.remove_items(existing)
 
-        to_create = []
-        for tr in tracks:
-            kt = KTrack()
-            kt.start = Vector2.from_xy(from_mm(tr.x1_mm), from_mm(tr.y1_mm))
-            kt.end = Vector2.from_xy(from_mm(tr.x2_mm), from_mm(tr.y2_mm))
-            kt.width = from_mm(tr.width_mm)
-            kt.layer = kboard.get_layer_by_name(tr.layer)
-            if tr.net_name in nets_by_name:
-                kt.net = nets_by_name[tr.net_name]
-            to_create.append(kt)
+    to_create = []
+    for tr in tracks:
+        kt = KTrack()
+        kt.start = Vector2.from_xy(from_mm(tr.x1_mm), from_mm(tr.y1_mm))
+        kt.end = Vector2.from_xy(from_mm(tr.x2_mm), from_mm(tr.y2_mm))
+        kt.width = from_mm(tr.width_mm)
+        kt.layer = kboard.get_layer_by_name(tr.layer)
+        if tr.net_name in nets_by_name:
+            kt.net = nets_by_name[tr.net_name]
+        to_create.append(kt)
 
-        for v in vias:
-            kv = KVia()
-            kv.position = Vector2.from_xy(from_mm(v.x_mm), from_mm(v.y_mm))
-            kv.diameter = from_mm(v.diameter_mm)
-            kv.drill_diameter = from_mm(v.drill_mm)
-            if v.net_name in nets_by_name:
-                kv.net = nets_by_name[v.net_name]
-            to_create.append(kv)
+    for v in vias:
+        kv = KVia()
+        kv.position = Vector2.from_xy(from_mm(v.x_mm), from_mm(v.y_mm))
+        kv.diameter = from_mm(v.diameter_mm)
+        kv.drill_diameter = from_mm(v.drill_mm)
+        if v.start_layer and v.end_layer:
+            ps = getattr(kv, "padstack", None)
+            dr = getattr(ps, "drill", None) if ps is not None else None
+            if dr is not None:
+                try:
+                    dr.start_layer = kboard.get_layer_by_name(v.start_layer)
+                    dr.end_layer = kboard.get_layer_by_name(v.end_layer)
+                except Exception:
+                    pass
+        if v.net_name in nets_by_name:
+            kv.net = nets_by_name[v.net_name]
+        to_create.append(kv)
 
-        if to_create:
-            kboard.create_items(to_create)
-
-        kboard.push_commit(commit, "Ohmies GPU Autoroute")
-        try:
-            if kboard.get_zones():
-                kboard.refill_zones()
-        except Exception:
-            pass
-        return len(tracks), len(vias)
-    except Exception:
-        kboard.drop_commit(commit)
-        raise
+    if to_create:
+        kboard.create_items(to_create)
+    return len(tracks), len(vias)
 
 
-def apply_copper_pours_via_ipc(kboard, pours: List[CopperPourZone], replace_ohmies_pours: bool = True) -> int:
-    """Create and refill GND/Power copper pour zones live in KiCad 10."""
+def _stage_pours(
+    kboard,
+    pours: List[CopperPourZone],
+    replace_ohmies_pours: bool = True,
+    pour_mode: Optional[str] = None,
+) -> int:
     from kipy.board_types import Zone as KZone
     from kipy.geometry import PolyLine, PolyLineNode, PolygonWithHoles, Vector2
     from kipy.proto.board.board_types_pb2 import ZoneType
     from kipy.util.units import from_mm
 
+    mode = pour_mode or ("replace_ohmies" if replace_ohmies_pours else "merge")
     nets_by_name = {str(n.name): n for n in kboard.get_nets()}
-    commit = kboard.begin_commit()
-    try:
-        if replace_ohmies_pours:
-            old = [
-                z for z in kboard.get_zones()
-                if str(getattr(z, "name", "")).startswith(("Ohmies_", "ViaPath_"))
-            ]
-            if old:
-                kboard.remove_items(old)
+    if mode == "replace_all":
+        old = list(kboard.get_zones())
+        if old:
+            kboard.remove_items(old)
+    elif mode == "replace_ohmies":
+        old = [
+            z for z in kboard.get_zones()
+            if str(getattr(z, "name", "")).startswith(("Ohmies_", "ViaPath_"))
+        ]
+        if old:
+            kboard.remove_items(old)
 
-        to_create = []
-        for p in pours:
-            kz = KZone()
-            kz.type = ZoneType.ZT_COPPER
-            kz.name = p.name
-            kz.layers = [kboard.get_layer_by_name(p.layer)]
-            if p.net_name in nets_by_name:
-                kz.net = nets_by_name[p.net_name]
-            kz.clearance = from_mm(p.clearance_mm)
-            kz.min_thickness = from_mm(p.min_thickness_mm)
-            kz.priority = int(p.priority)
-            pl = PolyLine()
-            pl.closed = True
-            for x, y in p.points_mm:
-                pl.append(PolyLineNode.from_point(Vector2.from_xy(from_mm(x), from_mm(y))))
-            pwh = PolygonWithHoles()
-            pwh.outline = pl
-            kz.outline = pwh
-            to_create.append(kz)
+    to_create = []
+    for p in pours:
+        kz = KZone()
+        kz.type = ZoneType.ZT_COPPER
+        kz.name = p.name
+        kz.layers = [kboard.get_layer_by_name(p.layer)]
+        if p.net_name in nets_by_name:
+            kz.net = nets_by_name[p.net_name]
+        kz.clearance = from_mm(p.clearance_mm)
+        kz.min_thickness = from_mm(p.min_thickness_mm)
+        kz.priority = int(p.priority)
+        pl = PolyLine()
+        pl.closed = True
+        for x, y in p.points_mm:
+            pl.append(PolyLineNode.from_point(Vector2.from_xy(from_mm(x), from_mm(y))))
+        pwh = PolygonWithHoles()
+        pwh.outline = pl
+        kz.outline = pwh
+        to_create.append(kz)
 
-        if to_create:
-            kboard.create_items(to_create)
-        kboard.push_commit(commit, "Ohmies Copper Pour")
-    except Exception:
-        kboard.drop_commit(commit)
-        raise
-
-    try:
-        kboard.refill_zones()
-    except Exception:
-        pass
+    if to_create:
+        kboard.create_items(to_create)
     return len(pours)
 
 
-def apply_silkscreen_via_ipc(kboard, placements) -> int:
-    """Move/rotate/center/size footprint Reference silkscreen labels live in KiCad 10."""
+def _stage_silkscreen(
+    kboard,
+    placements,
+    expected_models: Dict[str, List[bytes]],
+    ref_by_key: Dict[str, str],
+) -> int:
     from kipy.geometry import Vector2
     from kipy.proto.common.types import enums_pb2 as common_enums
     from kipy.util.units import from_mm
 
-    by_ref = {s.ref: s for s in placements}
+    by_ref = {s.ref: s for s in placements if getattr(s, "ref", "")}
     to_update = []
     for kfp in kboard.get_footprints():
-        ref = str(kfp.reference_field.text.value) if hasattr(kfp, "reference_field") else ""
-        if ref not in by_ref:
+        ref = _fp_ref(kfp)
+        if not ref or ref not in by_ref:
             continue
         sp = by_ref[ref]
         txt = kfp.reference_field.text
+        pos_changed = (
+            abs(_safe_to_mm(txt.position.x) - sp.x_mm) > 1e-4
+            or abs(_safe_to_mm(txt.position.y) - sp.y_mm) > 1e-4
+        )
+        attrs = getattr(txt, "attributes", None)
+        attr_changed = False
+        if attrs is not None:
+            if hasattr(attrs, "angle") and abs(_angle_delta_deg(float(sp.angle_deg), float(attrs.angle))) > 1e-3:
+                attr_changed = True
+            if hasattr(attrs, "size"):
+                if (
+                    abs(_safe_to_mm(attrs.size.x) - sp.font_size_mm) > 1e-4
+                    or abs(_safe_to_mm(attrs.size.y) - sp.font_size_mm) > 1e-4
+                ):
+                    attr_changed = True
+            if hasattr(attrs, "stroke_width") and abs(_safe_to_mm(attrs.stroke_width) - sp.thickness_mm) > 1e-4:
+                attr_changed = True
+            if hasattr(attrs, "horizontal_alignment") and attrs.horizontal_alignment != common_enums.HorizontalAlignment.HA_CENTER:
+                attr_changed = True
+            if hasattr(attrs, "vertical_alignment") and attrs.vertical_alignment != common_enums.VerticalAlignment.VA_CENTER:
+                attr_changed = True
+            if hasattr(attrs, "keep_upright") and not bool(attrs.keep_upright):
+                attr_changed = True
+        if not pos_changed and not attr_changed:
+            continue
+
+        key = _fp_key(kfp, ref)
+        saved_models = _snapshot_fp_models(kfp)
+        saved_extras = _snapshot_fp_extra_items(kfp)
+        if saved_models is not None and key not in expected_models:
+            expected_models[key] = saved_models
+            ref_by_key[key] = ref
+
         txt.position = Vector2.from_xy(from_mm(sp.x_mm), from_mm(sp.y_mm))
-        if hasattr(txt, "attributes"):
-            attrs = txt.attributes
+        if attrs is not None:
             if hasattr(attrs, "angle"):
                 # kipy TextAttributes.angle expects float degrees (NOT Angle!)
                 attrs.angle = float(sp.angle_deg)
@@ -653,15 +843,115 @@ def apply_silkscreen_via_ipc(kboard, placements) -> int:
                 attrs.vertical_alignment = common_enums.VerticalAlignment.VA_CENTER
             if hasattr(attrs, "keep_upright"):
                 attrs.keep_upright = True
+        _restore_missing_fp_extras(kfp, saved_extras)
         to_update.append(kfp)
 
-    if not to_update:
-        return 0
+    if to_update:
+        kboard.update_items(to_update)
+    return len(to_update)
+
+
+def _stage_placements(
+    kboard,
+    footprints: List[Footprint],
+    expected_models: Dict[str, List[bytes]],
+    ref_by_key: Dict[str, str],
+) -> int:
+    from kipy.geometry import Angle, Vector2
+    from kipy.util.units import from_mm
+
+    by_ref = {fp.ref: fp for fp in footprints if fp.ref and not fp.locked}
+    to_update = []
+    for kfp in kboard.get_footprints():
+        ref = _fp_ref(kfp)
+        if not ref or ref not in by_ref or bool(getattr(kfp, "locked", False)):
+            continue
+        target = by_ref[ref]
+        cur_x = _safe_to_mm(kfp.position.x)
+        cur_y = _safe_to_mm(kfp.position.y)
+        pos_changed = abs(target.x_mm - cur_x) > 1e-4 or abs(target.y_mm - cur_y) > 1e-4
+        has_orient = hasattr(kfp, "orientation") and hasattr(kfp.orientation, "degrees")
+        rot_changed = has_orient and abs(_angle_delta_deg(target.angle_deg, float(kfp.orientation.degrees))) > 1e-3
+        if not pos_changed and not rot_changed:
+            continue
+
+        key = _fp_key(kfp, ref)
+        saved_models = _snapshot_fp_models(kfp)
+        saved_extras = _snapshot_fp_extra_items(kfp)
+        if saved_models is not None and key not in expected_models:
+            expected_models[key] = saved_models
+            ref_by_key[key] = ref
+
+        if pos_changed:
+            kfp.position = Vector2.from_xy(from_mm(target.x_mm), from_mm(target.y_mm))
+        if rot_changed:
+            kfp.orientation = Angle.from_degrees(target.angle_deg)
+        # kipy 0.9.3 orientation.setter drops Footprint3DModel & BoardTextBox from definition.items
+        _restore_missing_fp_extras(kfp, saved_extras)
+        to_update.append(kfp)
+
+    if to_update:
+        kboard.update_items(to_update)
+    return len(to_update)
+
+
+def apply_routes_via_ipc(
+    kboard,
+    tracks: List[Track],
+    vias: List[Via],
+    replace_existing: bool = True,
+    route_mode: Optional[str] = None,
+) -> Tuple[int, int]:
+    """Commit routed tracks and vias into a live KiCad 10 board in one atomic undo step."""
     commit = kboard.begin_commit()
     try:
-        kboard.update_items(to_update)
+        counts = _stage_routes(kboard, tracks, vias, replace_existing=replace_existing, route_mode=route_mode)
+        kboard.push_commit(commit, "Ohmies GPU Autoroute")
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+    try:
+        if kboard.get_zones():
+            kboard.refill_zones()
+    except Exception:
+        pass
+    return counts
+
+
+def apply_copper_pours_via_ipc(
+    kboard,
+    pours: List[CopperPourZone],
+    replace_ohmies_pours: bool = True,
+    pour_mode: Optional[str] = None,
+) -> int:
+    """Create and refill GND/Power copper pour zones live in KiCad 10."""
+    commit = kboard.begin_commit()
+    try:
+        count = _stage_pours(kboard, pours, replace_ohmies_pours=replace_ohmies_pours, pour_mode=pour_mode)
+        kboard.push_commit(commit, "Ohmies Copper Pour")
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+    try:
+        kboard.refill_zones()
+    except Exception:
+        pass
+    return count
+
+
+def apply_silkscreen_via_ipc(kboard, placements) -> int:
+    """Move/rotate/center/size footprint Reference silkscreen labels live in KiCad 10."""
+    commit = kboard.begin_commit()
+    expected_models: Dict[str, List[bytes]] = {}
+    ref_by_key: Dict[str, str] = {}
+    try:
+        count = _stage_silkscreen(kboard, placements, expected_models, ref_by_key)
+        if not count:
+            kboard.drop_commit(commit)
+            return 0
+        _verify_models_preserved(kboard, expected_models, ref_by_key)
         kboard.push_commit(commit, "Ohmies Silkscreen")
-        return len(to_update)
+        return count
     except Exception:
         kboard.drop_commit(commit)
         raise
@@ -669,28 +959,67 @@ def apply_silkscreen_via_ipc(kboard, placements) -> int:
 
 def apply_placements_via_ipc(kboard, footprints: List[Footprint]) -> int:
     """Apply footprint positions/orientations live in KiCad 10 inside one Undo step."""
-    from kipy.geometry import Angle, Vector2
-    from kipy.util.units import from_mm
-
-    by_ref = {fp.ref: fp for fp in footprints if not fp.locked}
-    to_update = []
-    for kfp in kboard.get_footprints():
-        ref = str(kfp.reference_field.text.value) if hasattr(kfp, "reference_field") else ""
-        if ref not in by_ref:
-            continue
-        target = by_ref[ref]
-        kfp.position = Vector2.from_xy(from_mm(target.x_mm), from_mm(target.y_mm))
-        if hasattr(kfp, "orientation"):
-            kfp.orientation = Angle.from_degrees(target.angle_deg)
-        to_update.append(kfp)
-
-    if not to_update:
-        return 0
     commit = kboard.begin_commit()
+    expected_models: Dict[str, List[bytes]] = {}
+    ref_by_key: Dict[str, str] = {}
     try:
-        kboard.update_items(to_update)
+        count = _stage_placements(kboard, footprints, expected_models, ref_by_key)
+        if not count:
+            kboard.drop_commit(commit)
+            return 0
+        _verify_models_preserved(kboard, expected_models, ref_by_key)
         kboard.push_commit(commit, "Ohmies Auto-Place")
-        return len(to_update)
+        return count
     except Exception:
         kboard.drop_commit(commit)
         raise
+
+
+def apply_all_via_ipc(
+    kboard,
+    *,
+    footprints: Optional[List[Footprint]] = None,
+    tracks: Optional[List[Track]] = None,
+    vias: Optional[List[Via]] = None,
+    pours: Optional[List[CopperPourZone]] = None,
+    silk_placements=None,
+    replace_existing_routes: bool = True,
+    replace_ohmies_pours: bool = True,
+    route_mode: Optional[str] = None,
+    pour_mode: Optional[str] = None,
+) -> Dict[str, int]:
+    """Commit every dirty stage in ONE atomic KiCad undo transaction, verifying 3D models survive."""
+    commit = kboard.begin_commit()
+    expected_models: Dict[str, List[bytes]] = {}
+    ref_by_key: Dict[str, str] = {}
+    summary = {"footprints": 0, "tracks": 0, "vias": 0, "pours": 0, "silk": 0}
+    try:
+        if footprints is not None:
+            summary["footprints"] = _stage_placements(kboard, footprints, expected_models, ref_by_key)
+        if tracks is not None or vias is not None:
+            nt, nv = _stage_routes(
+                kboard, tracks or [], vias or [],
+                replace_existing=replace_existing_routes,
+                route_mode=route_mode,
+            )
+            summary["tracks"] = nt
+            summary["vias"] = nv
+        if pours is not None:
+            summary["pours"] = _stage_pours(
+                kboard, pours,
+                replace_ohmies_pours=replace_ohmies_pours,
+                pour_mode=pour_mode,
+            )
+        if silk_placements is not None:
+            summary["silk"] = _stage_silkscreen(kboard, silk_placements, expected_models, ref_by_key)
+        _verify_models_preserved(kboard, expected_models, ref_by_key)
+        kboard.push_commit(commit, "Ohmies Apply")
+    except Exception:
+        kboard.drop_commit(commit)
+        raise
+    try:
+        if pours is not None or kboard.get_zones():
+            kboard.refill_zones()
+    except Exception:
+        pass
+    return summary

@@ -59,7 +59,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let me = idx(z, y, x);
     let old_d = dist_in[me];
-    if (blocked[me] != 0u) {
+    if ((blocked[me] & 1u) != 0u) {
         dist_out[me] = old_d;
         return;
     }
@@ -99,44 +99,44 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     // Unrolled 4 diagonal neighbors with corner-cut DRC prevention
     if (ix > 0 && iy > 0) {
-        if (blocked[layer_off + row_off + x - 1u] == 0u || blocked[layer_off + (y - 1u) * params.width + x] == 0u) {
+        if ((blocked[layer_off + row_off + x - 1u] & 1u) == 0u || (blocked[layer_off + (y - 1u) * params.width + x] & 1u) == 0u) {
             let nd = dist_in[layer_off + (y - 1u) * params.width + x - 1u];
             if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
     }
     if (ix + 1 < w && iy > 0) {
-        if (blocked[layer_off + row_off + x + 1u] == 0u || blocked[layer_off + (y - 1u) * params.width + x] == 0u) {
+        if ((blocked[layer_off + row_off + x + 1u] & 1u) == 0u || (blocked[layer_off + (y - 1u) * params.width + x] & 1u) == 0u) {
             let nd = dist_in[layer_off + (y - 1u) * params.width + x + 1u];
             if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
     }
     if (ix > 0 && iy + 1 < h) {
-        if (blocked[layer_off + row_off + x - 1u] == 0u || blocked[layer_off + (y + 1u) * params.width + x] == 0u) {
+        if ((blocked[layer_off + row_off + x - 1u] & 1u) == 0u || (blocked[layer_off + (y + 1u) * params.width + x] & 1u) == 0u) {
             let nd = dist_in[layer_off + (y + 1u) * params.width + x - 1u];
             if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
     }
     if (ix + 1 < w && iy + 1 < h) {
-        if (blocked[layer_off + row_off + x + 1u] == 0u || blocked[layer_off + (y + 1u) * params.width + x] == 0u) {
+        if ((blocked[layer_off + row_off + x + 1u] & 1u) == 0u || (blocked[layer_off + (y + 1u) * params.width + x] & 1u) == 0u) {
             let nd = dist_in[layer_off + (y + 1u) * params.width + x + 1u];
             if (nd < inf) { best = min(best, nd + d_mult * scale); }
         }
     }
 
-    // Inter-layer via transitions
-    if (params.allow_vias != 0u) {
+    // Inter-layer via transitions (check bit 0 track AND bit 1 via-radius clearance!)
+    if (params.allow_vias != 0u && (blocked[me] & 3u) == 0u) {
         let stride = params.height * params.width;
         if (z > 0u) {
             let ni = me - stride;
             let nd = dist_in[ni];
-            if (nd < inf && blocked[ni] == 0u) {
+            if (nd < inf && (blocked[ni] & 3u) == 0u) {
                 best = min(best, nd + params.via_cost + my_cost);
             }
         }
         if (z + 1u < params.layers) {
             let ni = me + stride;
             let nd = dist_in[ni];
-            if (nd < inf && blocked[ni] == 0u) {
+            if (nd < inf && (blocked[ni] & 3u) == 0u) {
                 best = min(best, nd + params.via_cost + my_cost);
             }
         }
@@ -607,7 +607,9 @@ class ComputeBackend:
         dist = cp.asarray(dist_init, dtype=cp.float32)
         cg = cp.asarray(cost_grid, dtype=cp.float32)
         cost = 1.0 + cg
-        free = ~cp.asarray(blocked, dtype=cp.bool_)
+        blk_u8 = cp.asarray(blocked, dtype=cp.uint8)
+        free = (blk_u8 & 1) == 0
+        via_free = (blk_u8 & 3) == 0
         diag = cp.float32(1.4142135)
         sweeps = 0
 
@@ -631,9 +633,9 @@ class ComputeBackend:
             if allow_vias and layers > 1:
                 for z in range(layers - 1):
                     cu = prev[z] + via_cost + cg[z + 1]
-                    dist[z + 1] = cp.where(free[z + 1] & free[z] & (cu < dist[z + 1]), cu, dist[z + 1])
+                    dist[z + 1] = cp.where(via_free[z + 1] & via_free[z] & (cu < dist[z + 1]), cu, dist[z + 1])
                     cd = prev[z + 1] + via_cost + cg[z]
-                    dist[z] = cp.where(free[z] & free[z + 1] & (cd < dist[z]), cd, dist[z])
+                    dist[z] = cp.where(via_free[z] & via_free[z + 1] & (cd < dist[z]), cd, dist[z])
             sweeps += 1
             if not bool(cp.any(dist + 1e-4 < prev)):
                 break
@@ -657,7 +659,9 @@ class ComputeBackend:
         layers, height, width = dist_init.shape
         dist = dist_init.astype(np.float32, copy=True)
         cost = (1.0 + cost_grid).astype(np.float32, copy=False)
-        free = ~blocked.astype(bool)
+        blk_u8 = blocked.astype(np.uint8, copy=False)
+        free = (blk_u8 & 1) == 0
+        via_free = (blk_u8 & 3) == 0
         diag = np.float32(1.4142135)
         sweeps = 0
 
@@ -696,9 +700,9 @@ class ComputeBackend:
             if allow_vias and layers > 1:
                 for z in range(layers - 1):
                     c_up = prev[z] + via_cost + cost_grid[z + 1]
-                    dist[z + 1] = np.where(free[z + 1] & free[z] & (c_up < dist[z + 1]), c_up, dist[z + 1])
+                    dist[z + 1] = np.where(via_free[z + 1] & via_free[z] & (c_up < dist[z + 1]), c_up, dist[z + 1])
                     c_dn = prev[z + 1] + via_cost + cost_grid[z]
-                    dist[z] = np.where(free[z] & free[z + 1] & (c_dn < dist[z]), c_dn, dist[z])
+                    dist[z] = np.where(via_free[z] & via_free[z + 1] & (c_dn < dist[z]), c_dn, dist[z])
 
             sweeps += 1
             if not np.any(dist + 1e-4 < prev):

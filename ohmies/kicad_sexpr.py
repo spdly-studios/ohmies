@@ -10,7 +10,9 @@ automated testing, and CI verification with `kicad-cli`.
 from __future__ import annotations
 
 import math
+import os
 import re
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -423,6 +425,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
             y_mm=round(fy, 4),
             angle_deg=frot,
             layer=fp_layer,
+            locked=bool(_find_one(fp, "locked") and len(_find_one(fp, "locked")) >= 2 and str(_find_one(fp, "locked")[1]) == "yes") or ("locked" in fp[1:]),
             width_mm=cw,
             height_mm=ch,
             crtyd_min_x_mm=c_min_x,
@@ -444,6 +447,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         w_n = _find_one(seg, "width")
         l_n = _find_one(seg, "layer")
         net_n = _find_one(seg, "net")
+        lk_n = _find_one(seg, "locked")
         if s_n and e_n and w_n and l_n:
             tracks.append(Track(
                 net_name=_decode_net(net_n),
@@ -453,6 +457,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                 x2_mm=_to_float(e_n[1]),
                 y2_mm=_to_float(e_n[2]),
                 width_mm=_to_float(w_n[1], 0.25),
+                locked=bool((lk_n and len(lk_n) >= 2 and str(lk_n[1]) == "yes") or ("locked" in seg[1:])),
             ))
 
     # Vias
@@ -463,6 +468,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
         dr_n = _find_one(vn, "drill")
         ly_n = _find_one(vn, "layers")
         net_n = _find_one(vn, "net")
+        lk_n = _find_one(vn, "locked")
         if at_n and len(at_n) >= 3:
             vias.append(Via(
                 net_name=_decode_net(net_n),
@@ -472,6 +478,7 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
                 drill_mm=_to_float(dr_n[1], 0.3) if dr_n else 0.3,
                 start_layer=str(ly_n[1]) if ly_n and len(ly_n) >= 3 else cu_layer_names[0],
                 end_layer=str(ly_n[2]) if ly_n and len(ly_n) >= 3 else cu_layer_names[-1],
+                locked=bool((lk_n and len(lk_n) >= 2 and str(lk_n[1]) == "yes") or ("locked" in vn[1:])),
             ))
 
     # Rule-area / keepout zones
@@ -574,6 +581,81 @@ def load_kicad_pcb(path: str | Path) -> BoardModel:
     )
 
 
+def _scan_paren_delta(line: str, in_str: bool = False) -> Tuple[int, bool]:
+    """Quote- and backslash-escape-aware parenthesis depth delta."""
+    delta = 0
+    escaped = False
+    for ch in line:
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "(":
+            delta += 1
+        elif ch == ")":
+            delta -= 1
+    return delta, in_str
+
+
+def _uses_inline_nets(text: str) -> bool:
+    """True for KiCad 10 .kicad_pcb files that omit top-level `(net code name)` tables."""
+    root = _parse_sexpr(text)
+    if not root or root[0] != "kicad_pcb":
+        return False
+    for n in _find_all(root, "net"):
+        if len(n) >= 3:
+            return False
+    gv = _find_one(root, "generator_version")
+    if gv and len(gv) >= 2:
+        try:
+            if float(str(gv[1])) >= 10.0:
+                return True
+        except ValueError:
+            pass
+    # Also detect inline `(net "name")` on existing pads/segments
+    return bool(re.search(r'\(net\s+"[^"]*"\)', text))
+
+
+def _format_net_expr(net_name: str, net_codes: dict[str, int], inline_nets: bool) -> str:
+    if inline_nets:
+        esc = (net_name or "").replace("\\", "\\\\").replace('"', '\\"')
+        return f'(net "{esc}")'
+    return f"(net {net_codes.get(net_name, 0)})"
+
+
+def _atomic_write_text(dst: Path, content: str) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=str(dst.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        os.replace(tmp_name, dst)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return dst
+
+
+def _is_top_level_block_start(stripped: str, tags: Tuple[str, ...]) -> bool:
+    for tag in tags:
+        if stripped == f"({tag}" or stripped.startswith(f"({tag} ") or stripped.startswith(f"({tag}\t"):
+            return True
+    return False
+
+
+def _is_block_locked(block_text: str) -> bool:
+    return bool(re.search(r'\(locked(?:\s+yes)?\)', block_text))
+
+
 def save_routed_kicad_pcb(
     source_path: str | Path,
     dest_path: str | Path,
@@ -581,39 +663,49 @@ def save_routed_kicad_pcb(
     tracks: List[Track],
     vias: List[Via],
     replace_existing: bool = True,
+    route_mode: Optional[str] = None,
 ) -> Path:
     """Write routed tracks and vias into a KiCad 9/10 .kicad_pcb file cleanly."""
     src = Path(source_path)
     dst = Path(dest_path)
     text = src.read_text(encoding="utf-8")
+    inline_nets = _uses_inline_nets(text)
+    mode = route_mode or ("replace_unlocked" if replace_existing else "merge")
 
     # Optionally strip previously routed top-level (segment ...) and (via ...) blocks
-    if replace_existing:
+    if mode in ("replace_unlocked", "replace_all"):
         out_lines: List[str] = []
-        skip_depth = 0
+        depth = 0
+        in_str = False
+        collecting_block: Optional[List[str]] = None
+        block_start_depth = 0
         for line in text.splitlines():
             stripped = line.lstrip()
-            if skip_depth == 0 and (
-                stripped == "(segment"
-                or stripped.startswith("(segment ")
-                or stripped == "(via"
-                or stripped.startswith("(via ")
-            ):
-                opens = line.count("(")
-                closes = line.count(")")
-                skip_depth = opens - closes
-                if skip_depth < 0:
-                    skip_depth = 0
+            if collecting_block is None and depth == 1 and not in_str and _is_top_level_block_start(stripped, ("segment", "via")):
+                collecting_block = [line]
+                block_start_depth = depth
+                delta, in_str = _scan_paren_delta(line, in_str)
+                depth += delta
+                if depth <= block_start_depth:
+                    if mode == "replace_unlocked" and _is_block_locked("\n".join(collecting_block)):
+                        out_lines.extend(collecting_block)
+                    collecting_block = None
                 continue
-            if skip_depth > 0:
-                skip_depth += line.count("(") - line.count(")")
-                if skip_depth <= 0:
-                    skip_depth = 0
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if collecting_block is not None:
+                collecting_block.append(line)
+                if depth <= block_start_depth:
+                    if mode == "replace_unlocked" and _is_block_locked("\n".join(collecting_block)):
+                        out_lines.extend(collecting_block)
+                    collecting_block = None
                 continue
             out_lines.append(line)
+        if collecting_block is not None:
+            out_lines.extend(collecting_block)
         text = "\n".join(out_lines)
 
-    # Ensure net code lookup
+    # Ensure net code lookup (used for KiCad <=9 tabled files)
     net_codes = dict(board.nets)
     next_code = max(net_codes.values(), default=0) + 1
     for item in list(tracks) + list(vias):
@@ -621,10 +713,9 @@ def save_routed_kicad_pcb(
             net_codes[item.net_name] = next_code
             next_code += 1
 
-    # Format segments and vias in KiCad 10 S-expression syntax
     gen_lines: List[str] = []
     for tr in tracks:
-        nc = net_codes.get(tr.net_name, 0)
+        net_expr = _format_net_expr(tr.net_name, net_codes, inline_nets)
         uid = tr.uuid or str(uuid.uuid4())
         gen_lines.append(
             f'\t(segment\n'
@@ -632,13 +723,13 @@ def save_routed_kicad_pcb(
             f'\t\t(end {tr.x2_mm:.4f} {tr.y2_mm:.4f})\n'
             f'\t\t(width {tr.width_mm:.4f})\n'
             f'\t\t(layer "{tr.layer}")\n'
-            f'\t\t(net {nc})\n'
+            f'\t\t{net_expr}\n'
             f'\t\t(uuid "{uid}")\n'
             f'\t)'
         )
 
     for v in vias:
-        nc = net_codes.get(v.net_name, 0)
+        net_expr = _format_net_expr(v.net_name, net_codes, inline_nets)
         uid = v.uuid or str(uuid.uuid4())
         gen_lines.append(
             f'\t(via\n'
@@ -646,7 +737,7 @@ def save_routed_kicad_pcb(
             f'\t\t(size {v.diameter_mm:.4f})\n'
             f'\t\t(drill {v.drill_mm:.4f})\n'
             f'\t\t(layers "{v.start_layer}" "{v.end_layer}")\n'
-            f'\t\t(net {nc})\n'
+            f'\t\t{net_expr}\n'
             f'\t\t(uuid "{uid}")\n'
             f'\t)'
         )
@@ -658,9 +749,7 @@ def save_routed_kicad_pcb(
 
     insertion = "\n".join(gen_lines) + "\n" if gen_lines else ""
     new_text = text[:last_paren].rstrip() + "\n" + insertion + ")\n"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(new_text, encoding="utf-8")
-    return dst
+    return _atomic_write_text(dst, new_text)
 
 
 def save_placed_kicad_pcb(
@@ -668,36 +757,65 @@ def save_placed_kicad_pcb(
     dest_path: str | Path,
     footprints: List[Footprint],
 ) -> Path:
-    """Update footprint (at x y angle) entries in a KiCad 10 .kicad_pcb file."""
+    """Update footprint (at x y angle) entries in a KiCad 9/10 .kicad_pcb file."""
     src = Path(source_path)
     dst = Path(dest_path)
-    by_ref = {fp.ref: fp for fp in footprints}
+    by_ref = {fp.ref: fp for fp in footprints if fp.ref}
     lines = src.read_text(encoding="utf-8").splitlines()
 
+    depth = 0
+    in_str = False
     in_fp = False
-    fp_depth = 0
+    fp_start_depth = 0
     at_idx: Optional[int] = None
     cur_ref: Optional[str] = None
 
+    in_pad = False
+    pad_start_depth = 0
+    pad_at_indices: List[int] = []
+    old_fp_angle: float = 0.0
+
     for idx, line in enumerate(lines):
         stripped = line.lstrip()
-        if not in_fp and stripped.startswith("(footprint "):
+        if not in_fp and depth == 1 and not in_str and _is_top_level_block_start(stripped, ("footprint",)):
             in_fp = True
-            fp_depth = line.count("(") - line.count(")")
+            fp_start_depth = depth
             at_idx = None
             cur_ref = None
+            in_pad = False
+            pad_at_indices = []
+            old_fp_angle = 0.0
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if depth <= fp_start_depth:
+                in_fp = False
             continue
+
         if in_fp:
-            if at_idx is None and fp_depth == 1 and stripped.startswith("(at "):
+            rel_depth = depth - fp_start_depth
+            if at_idx is None and rel_depth == 1 and not in_str and stripped.startswith("(at "):
                 at_idx = idx
-            if cur_ref is None:
-                m = re.search(r'\(property\s+"Reference"\s+"([^"]+)"', stripped)
+                m_ang = re.search(
+                    r'\(at\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?))?',
+                    lines[idx],
+                )
+                old_fp_angle = float(m_ang.group(1)) if (m_ang and m_ang.group(1) is not None) else 0.0
+            if not in_pad and rel_depth == 1 and not in_str and _is_top_level_block_start(stripped, ("pad",)):
+                in_pad = True
+                pad_start_depth = depth
+            elif in_pad and not in_str and depth == pad_start_depth + 1 and stripped.startswith("(at "):
+                pad_at_indices.append(idx)
+            if cur_ref is None and not in_str:
+                m = re.search(r'\(property\s+"Reference"\s+"((?:\\.|[^"\\])*)"', stripped)
                 if not m:
-                    m = re.search(r'\(fp_text\s+reference\s+"([^"]+)"', stripped)
+                    m = re.search(r'\(fp_text\s+reference\s+"((?:\\.|[^"\\])*)"', stripped)
                 if m:
                     cur_ref = m.group(1)
-            fp_depth += line.count("(") - line.count(")")
-            if fp_depth <= 0:
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if in_pad and depth <= pad_start_depth:
+                in_pad = False
+            if depth <= fp_start_depth:
                 if cur_ref and cur_ref in by_ref and at_idx is not None:
                     fp = by_ref[cur_ref]
                     if not fp.locked:
@@ -707,11 +825,130 @@ def save_placed_kicad_pcb(
                             lines[at_idx],
                             count=1,
                         )
+                        # In KiCad .kicad_pcb, each pad's (at lx ly prot) stores its ABSOLUTE
+                        # board orientation; rotate child pad angles by delta_deg so rotated SMD
+                        # pads never twist sideways and short adjacent pins!
+                        rot_delta = fp.angle_deg - old_fp_angle
+                        if abs(((rot_delta + 180.0) % 360.0) - 180.0) > 1e-3:
+                            for p_idx in pad_at_indices:
+                                def _rot_pad_at(m_obj):
+                                    px, py = m_obj.group(1), m_obj.group(2)
+                                    pa_old = float(m_obj.group(3)) if m_obj.group(3) is not None else old_fp_angle
+                                    pa_new = (pa_old + rot_delta) % 360.0
+                                    if abs(pa_new) < 1e-3 or abs(pa_new - 360.0) < 1e-3:
+                                        pa_new = 0.0
+                                    return f"(at {px} {py} {pa_new:.2f}"
+                                lines[p_idx] = re.sub(
+                                    r'\(at\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)(?:\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?))?',
+                                    _rot_pad_at,
+                                    lines[p_idx],
+                                    count=1,
+                                )
                 in_fp = False
+                in_pad = False
+        else:
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
 
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return dst
+    return _atomic_write_text(dst, "\n".join(lines) + "\n")
+
+
+def save_silkscreen_kicad_pcb(
+    source_path: str | Path,
+    dest_path: str | Path,
+    placements,
+) -> Path:
+    """Update footprint Reference silkscreen `(at ...)`, font size, and thickness in a `.kicad_pcb` file."""
+    src = Path(source_path)
+    dst = Path(dest_path)
+    by_ref = {s.ref: s for s in placements if getattr(s, "ref", "")}
+    lines = src.read_text(encoding="utf-8").splitlines()
+
+    depth = 0
+    in_str = False
+    in_fp = False
+    fp_start_depth = 0
+    fp_start_idx = 0
+    cur_ref: Optional[str] = None
+    edits: List[Tuple[int, str]] = []
+
+    def _process_fp_block(start_i: int, end_i: int, ref: Optional[str]) -> None:
+        if not ref or ref not in by_ref:
+            return
+        sp = by_ref[ref]
+        # Find the Reference property or fp_text reference sub-block
+        b_depth = 0
+        b_str = False
+        in_ref_block = False
+        ref_start = 0
+        for j in range(start_i, end_i + 1):
+            st = lines[j].lstrip()
+            if not in_ref_block and not b_str and (
+                st.startswith('(property "Reference" ')
+                or st.startswith("(fp_text reference ")
+            ):
+                in_ref_block = True
+                ref_start = b_depth
+            elif in_ref_block and not b_str and b_depth == ref_start + 1:
+                if st.startswith("(at "):
+                    # KiCad Reference property uses board-global (at x y angle)
+                    edits.append((j, re.sub(
+                        r'\(at\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?(?:\s+[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)?',
+                        f"(at {sp.x_mm:.4f} {sp.y_mm:.4f} {sp.angle_deg:.2f}",
+                        lines[j],
+                        count=1,
+                    )))
+                elif st.startswith("(size "):
+                    edits.append((j, re.sub(
+                        r'\(size\s+[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+\)',
+                        f"(size {sp.font_size_mm:.3f} {sp.font_size_mm:.3f})",
+                        lines[j],
+                        count=1,
+                    )))
+                elif st.startswith("(thickness "):
+                    edits.append((j, re.sub(
+                        r'\(thickness\s+[-+]?\d*\.?\d+\)',
+                        f"(thickness {sp.thickness_mm:.3f})",
+                        lines[j],
+                        count=1,
+                    )))
+            d, b_str = _scan_paren_delta(lines[j], b_str)
+            b_depth += d
+            if in_ref_block and b_depth <= ref_start:
+                in_ref_block = False
+
+    for idx, line in enumerate(lines):
+        stripped = line.lstrip()
+        if not in_fp and depth == 1 and not in_str and _is_top_level_block_start(stripped, ("footprint",)):
+            in_fp = True
+            fp_start_depth = depth
+            fp_start_idx = idx
+            cur_ref = None
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if depth <= fp_start_depth:
+                in_fp = False
+            continue
+        if in_fp:
+            if cur_ref is None and not in_str:
+                m = re.search(r'\(property\s+"Reference"\s+"((?:\\.|[^"\\])*)"', stripped)
+                if not m:
+                    m = re.search(r'\(fp_text\s+reference\s+"((?:\\.|[^"\\])*)"', stripped)
+                if m:
+                    cur_ref = m.group(1)
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if depth <= fp_start_depth:
+                _process_fp_block(fp_start_idx, idx, cur_ref)
+                in_fp = False
+        else:
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+
+    for line_idx, new_line in edits:
+        lines[line_idx] = new_line
+
+    return _atomic_write_text(dst, "\n".join(lines) + "\n")
 
 
 def save_copper_pours_kicad_pcb(
@@ -719,21 +956,63 @@ def save_copper_pours_kicad_pcb(
     dest_path: str | Path,
     board: BoardModel,
     pours: List[CopperPourZone],
+    replace_ohmies_pours: bool = True,
+    pour_mode: Optional[str] = None,
 ) -> Path:
-    """Append GND/Power copper pour (zone ...) definitions into a KiCad 10 .kicad_pcb file."""
+    """Write GND/Power copper pour (zone ...) definitions into a KiCad 9/10 .kicad_pcb file idempotently."""
     src = Path(source_path)
     dst = Path(dest_path)
     text = src.read_text(encoding="utf-8")
+    inline_nets = _uses_inline_nets(text)
     net_codes = dict(board.nets)
+    mode = pour_mode or ("replace_ohmies" if replace_ohmies_pours else "merge")
+
+    if mode in ("replace_ohmies", "replace_all"):
+        out_lines: List[str] = []
+        depth = 0
+        in_str = False
+        collecting_zone: Optional[List[str]] = None
+        zone_start_depth = 0
+        for line in text.splitlines():
+            stripped = line.lstrip()
+            if collecting_zone is None and depth == 1 and not in_str and _is_top_level_block_start(stripped, ("zone",)):
+                collecting_zone = [line]
+                zone_start_depth = depth
+                delta, in_str = _scan_paren_delta(line, in_str)
+                depth += delta
+                if depth <= zone_start_depth:
+                    blk = "\n".join(collecting_zone)
+                    if mode == "replace_ohmies" and not re.search(r'\(name\s+"(?:Ohmies_|ViaPath_)', blk):
+                        out_lines.extend(collecting_zone)
+                    collecting_zone = None
+                continue
+            delta, in_str = _scan_paren_delta(line, in_str)
+            depth += delta
+            if collecting_zone is not None:
+                collecting_zone.append(line)
+                if depth <= zone_start_depth:
+                    blk = "\n".join(collecting_zone)
+                    if mode == "replace_ohmies" and not re.search(r'\(name\s+"(?:Ohmies_|ViaPath_)', blk):
+                        out_lines.extend(collecting_zone)
+                    collecting_zone = None
+                continue
+            out_lines.append(line)
+        if collecting_zone is not None:
+            out_lines.extend(collecting_zone)
+        text = "\n".join(out_lines)
 
     blocks: List[str] = []
     for p in pours:
-        nc = net_codes.get(p.net_name, 0)
+        net_line = (
+            _format_net_expr(p.net_name, net_codes, inline_nets=True)
+            if inline_nets
+            else f'\t\t(net {net_codes.get(p.net_name, 0)})\n\t\t(net_name "{p.net_name}")'
+        )
+        net_section = f"\t\t{net_line}" if inline_nets else net_line
         pts_str = " ".join(f"(xy {x:.4f} {y:.4f})" for x, y in p.points_mm)
         blocks.append(
             f'\t(zone\n'
-            f'\t\t(net {nc})\n'
-            f'\t\t(net_name "{p.net_name}")\n'
+            f'{net_section}\n'
             f'\t\t(layer "{p.layer}")\n'
             f'\t\t(uuid "{uuid.uuid4()}")\n'
             f'\t\t(name "{p.name}")\n'
@@ -750,7 +1029,6 @@ def save_copper_pours_kicad_pcb(
     last_paren = text.rfind(")")
     if last_paren == -1:
         raise ValueError(f"Malformed kicad_pcb file: {src}")
-    new_text = text[:last_paren].rstrip() + "\n" + "\n".join(blocks) + "\n)\n"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(new_text, encoding="utf-8")
-    return dst
+    insertion = "\n".join(blocks) + "\n" if blocks else ""
+    new_text = text[:last_paren].rstrip() + "\n" + insertion + ")\n"
+    return _atomic_write_text(dst, new_text)

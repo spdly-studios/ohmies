@@ -388,7 +388,49 @@ class BoardModel:
                 counts[p.net_name] = counts.get(p.net_name, 0) + 1
         return [name for name, c in counts.items() if c >= 2]
 
+    def _rect_bounds(self) -> Optional[Tuple[float, float, float, float]]:
+        """Return (x0, y0, x1, y1) when outline_mm is a 4-vertex axis-aligned rectangle, else None."""
+        poly = self.outline_mm
+        if not poly:
+            return (
+                self.origin_x_mm,
+                self.origin_y_mm,
+                self.origin_x_mm + self.width_mm,
+                self.origin_y_mm + self.height_mm,
+            )
+        if len(poly) != 4:
+            return None
+        p0x, p0y = poly[0]
+        p1x, p1y = poly[1]
+        p2x, p2y = poly[2]
+        p3x, p3y = poly[3]
+        x0 = min(p0x, p1x, p2x, p3x)
+        x1 = max(p0x, p1x, p2x, p3x)
+        y0 = min(p0y, p1y, p2y, p3y)
+        y1 = max(p0y, p1y, p2y, p3y)
+        if x1 - x0 <= 1e-5 or y1 - y0 <= 1e-5:
+            return None
+        mask = 0
+        for px, py in poly:
+            if abs(px - x0) <= 1e-5:
+                bx = 0
+            elif abs(px - x1) <= 1e-5:
+                bx = 1
+            else:
+                return None
+            if abs(py - y0) <= 1e-5:
+                by = 0
+            elif abs(py - y1) <= 1e-5:
+                by = 2
+            else:
+                return None
+            mask |= 1 << (bx | by)
+        return (x0, y0, x1, y1) if mask == 15 else None
+
     def bounds(self) -> Tuple[float, float, float, float]:
+        rb = self._rect_bounds()
+        if rb is not None:
+            return rb
         if self.outline_mm:
             xs = [pt[0] for pt in self.outline_mm]
             ys = [pt[1] for pt in self.outline_mm]
@@ -410,6 +452,14 @@ class BoardModel:
     def distance_to_outline_mm(self, x: float, y: float) -> float:
         """Unsigned Euclidean distance from point (x, y) to nearest Edge.Cuts segment."""
         import math
+        rb = self._rect_bounds()
+        if rb is not None:
+            rx0, ry0, rx1, ry1 = rb
+            if rx0 <= x <= rx1 and ry0 <= y <= ry1:
+                return min(x - rx0, rx1 - x, y - ry0, ry1 - y)
+            dx = (rx0 - x) if x < rx0 else ((x - rx1) if x > rx1 else 0.0)
+            dy = (ry0 - y) if y < ry0 else ((y - ry1) if y > ry1 else 0.0)
+            return math.hypot(dx, dy)
         poly = self.outline_polygon()
         n = len(poly)
         best = 1e18
@@ -429,6 +479,14 @@ class BoardModel:
 
     def is_point_inside_outline(self, x: float, y: float, margin_mm: float = 0.0) -> bool:
         """True if (x, y) lies inside Edge.Cuts polygon (and at least margin_mm from border)."""
+        rb = self._rect_bounds()
+        if rb is not None:
+            rx0, ry0, rx1, ry1 = rb
+            if not (rx0 <= x <= rx1 and ry0 <= y <= ry1):
+                return False
+            if margin_mm > 0.0:
+                return min(x - rx0, rx1 - x, y - ry0, ry1 - y) >= margin_mm - 1e-5
+            return True
         poly = self.outline_polygon()
         n = len(poly)
         if n < 3:
@@ -452,6 +510,15 @@ class BoardModel:
 
     def is_bbox_inside_outline(self, bx0: float, by0: float, bx1: float, by1: float, margin_mm: float = 0.0) -> bool:
         """True if all 4 corners and midpoints of an axis-aligned bbox sit safely inside Edge.Cuts."""
+        rb = self._rect_bounds()
+        if rb is not None:
+            rx0, ry0, rx1, ry1 = rb
+            if not (rx0 <= bx0 and bx1 <= rx1 and ry0 <= by0 and by1 <= ry1):
+                return False
+            if margin_mm > 0.0:
+                m = margin_mm - 1e-5
+                return (bx0 - rx0 >= m) and (rx1 - bx1 >= m) and (by0 - ry0 >= m) and (ry1 - by1 >= m)
+            return True
         pts = (
             (bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1),
             (0.5 * (bx0 + bx1), by0), (0.5 * (bx0 + bx1), by1),

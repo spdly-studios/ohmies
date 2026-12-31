@@ -122,8 +122,37 @@ def _via_spans_layer(via: Via, layer_name: str, layer_order: Sequence[str]) -> b
     return min(a, b) <= z <= max(a, b)
 
 
+def _point_to_seg_dist(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
+    dx, dy = x2 - x1, y2 - y1
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-12:
+        return math.hypot(px - x1, py - y1)
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
+    return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+
 def _endpoints(track: Track) -> Tuple[Tuple[float, float], Tuple[float, float]]:
     return (track.x1_mm, track.y1_mm), (track.x2_mm, track.y2_mm)
+
+
+def _pads_copper_overlap(a: Pad, b: Pad, tol_mm: float = 0.05) -> bool:
+    """True when two pads share a copper layer and their outlines overlap/touch."""
+    if not (
+        "*.Cu" in a.layers
+        or "*.Cu" in b.layers
+        or bool(set(a.layers) & set(b.layers))
+    ):
+        return False
+    ra = math.radians(a.angle_deg)
+    rb = math.radians(b.angle_deg)
+    ax = 0.5 * (a.size_x_mm * abs(math.cos(ra)) + a.size_y_mm * abs(math.sin(ra)))
+    ay = 0.5 * (a.size_x_mm * abs(math.sin(ra)) + a.size_y_mm * abs(math.cos(ra)))
+    bx = 0.5 * (b.size_x_mm * abs(math.cos(rb)) + b.size_y_mm * abs(math.sin(rb)))
+    by = 0.5 * (b.size_x_mm * abs(math.sin(rb)) + b.size_y_mm * abs(math.cos(rb)))
+    return (
+        abs(a.x_mm - b.x_mm) <= (ax + bx + tol_mm)
+        and abs(a.y_mm - b.y_mm) <= (ay + by + tol_mm)
+    )
 
 
 def analyse_copper(board: BoardModel) -> CopperConnectivity:
@@ -131,7 +160,10 @@ def analyse_copper(board: BoardModel) -> CopperConnectivity:
     result = CopperConnectivity()
     layer_order = list(board.copper_layers)
 
-    pads = [p for p in board.pads if p.net_name]
+    pads = [
+        p for p in board.pads
+        if p.net_name and p.pad_type != "np_thru_hole" and any(l.endswith(".Cu") for l in p.layers)
+    ]
     tracks = [t for t in board.tracks if t.net_name]
     vias = [v for v in board.vias if v.net_name]
 
@@ -156,7 +188,17 @@ def analyse_copper(board: BoardModel) -> CopperConnectivity:
         t_base = n_p
         v_base = n_p + n_t
 
-        # Track to track: same layer, a shared endpoint, half-widths apart at most
+        # Co-located / copper-overlapping pads on the same footprint (e.g. QFN thermal pad + its
+        # internal thermal vias, or F.Cu + B.Cu thermal pads) are already electrically joined;
+        # non-overlapping same-number tabs (e.g. switch mounting lugs on opposite sides) stay separate.
+        for i in range(n_p):
+            pi = net_pads[i]
+            for j in range(i + 1, n_p):
+                pj = net_pads[j]
+                if pi.ref == pj.ref and _pads_copper_overlap(pi, pj):
+                    uf.union(i, j)
+
+        # Track to track: same layer, endpoint touches other endpoint OR interior (T-junction!)
         for i in range(n_t):
             a = net_tracks[i]
             ea = _endpoints(a)
@@ -166,14 +208,12 @@ def analyse_copper(board: BoardModel) -> CopperConnectivity:
                     continue
                 reach = 0.5 * (a.width_mm + b.width_mm) + TOL_MM
                 eb = _endpoints(b)
-                if any(
-                    math.hypot(pa[0] - pb[0], pa[1] - pb[1]) <= reach
-                    for pa in ea
-                    for pb in eb
+                if any(_point_to_seg_dist(pa[0], pa[1], b.x1_mm, b.y1_mm, b.x2_mm, b.y2_mm) <= reach for pa in ea) or any(
+                    _point_to_seg_dist(pb[0], pb[1], a.x1_mm, a.y1_mm, a.x2_mm, a.y2_mm) <= reach for pb in eb
                 ):
                     uf.union(t_base + i, t_base + j)
 
-        # Track to via: the track ends inside the via pad on a layer the via spans
+        # Track to via: the via lands on track endpoint OR interior on a layer the via spans
         for k in range(n_v):
             via = net_vias[k]
             v_rad = 0.5 * via.diameter_mm + TOL_MM
@@ -182,10 +222,7 @@ def analyse_copper(board: BoardModel) -> CopperConnectivity:
                 if not _via_spans_layer(via, tr.layer, layer_order):
                     continue
                 reach = v_rad + 0.5 * tr.width_mm
-                if any(
-                    math.hypot(p[0] - via.x_mm, p[1] - via.y_mm) <= reach
-                    for p in _endpoints(tr)
-                ):
+                if _point_to_seg_dist(via.x_mm, via.y_mm, tr.x1_mm, tr.y1_mm, tr.x2_mm, tr.y2_mm) <= reach:
                     uf.union(v_base + k, t_base + i)
 
         # Track to pad, and via to pad
@@ -214,6 +251,30 @@ def analyse_copper(board: BoardModel) -> CopperConnectivity:
         result.net_groups[net_name] = list(groups.values())
 
     return result
+
+
+def mst_edges(pads: Sequence[Pad]) -> List[Tuple[Pad, Pad]]:
+    """Return Euclidean minimum spanning tree edges connecting ``pads``."""
+    if len(pads) < 2:
+        return []
+    in_tree = [pads[0]]
+    remaining = list(pads[1:])
+    edges: List[Tuple[Pad, Pad]] = []
+    while remaining:
+        best_i = 0
+        best_d = 1e18
+        best_a = in_tree[0]
+        for i, cand in enumerate(remaining):
+            cx, cy = cand.x_mm, cand.y_mm
+            for src in in_tree:
+                d = math.hypot(cx - src.x_mm, cy - src.y_mm)
+                if d < best_d:
+                    best_d = d
+                    best_i = i
+                    best_a = src
+        edges.append((best_a, remaining[best_i]))
+        in_tree.append(remaining.pop(best_i))
+    return edges
 
 
 def unrouted_islands(board: BoardModel) -> Dict[str, List[List[Pad]]]:

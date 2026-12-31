@@ -15,6 +15,7 @@ Implements quantitative checks and live rules from:
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -160,6 +161,21 @@ def analyze_corner_angles(tracks: List[Track]) -> Tuple[int, int, int]:
     return acute, sharp_90, total
 
 
+_XTAL_REF_RE = re.compile(r"^(?:Y\d+|XTAL\d*|OSC\d*)$", re.IGNORECASE)
+_XTAL_TEXT_RE = re.compile(r"\b(?:crystal|xtal|resonator|oscillator)\b", re.IGNORECASE)
+
+
+def _is_crystal_ref(ref: str, board: BoardModel) -> bool:
+    if _XTAL_REF_RE.match((ref or "").strip()):
+        return True
+    for fp in board.footprints:
+        if fp.ref == ref:
+            blob = f"{fp.lib_id} {fp.descr} {fp.tags}"
+            if _XTAL_TEXT_RE.search(blob):
+                return True
+    return False
+
+
 def _loop_inductances(board: BoardModel) -> Tuple[float, float, List[str]]:
     """Compute worst decoupling-cap & crystal loop inductances (nH) + actionable advice."""
     recs: List[str] = []
@@ -186,7 +202,7 @@ def _loop_inductances(board: BoardModel) -> Tuple[float, float, List[str]]:
                 max_decap_nh = max(max_decap_nh, l_nh)
                 if d_min > 8.0:
                     recs.append(f"Move {ref} closer to {targets[0].ref} ({d_min:.1f} mm away → ~{l_nh:.1f} nH loop; target ≤ 5 mm / <7 nH).")
-        elif ru.startswith(("Y", "X")):
+        elif _is_crystal_ref(ref, board):
             xnets = {p.net_name for p in ps if p.net_name and "GND" not in p.net_name.upper()}
             targets = [p for p in ic_pads if p.net_name in xnets]
             if targets:

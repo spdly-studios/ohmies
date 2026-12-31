@@ -118,10 +118,18 @@ def build_obstacle_and_proximity_parallel(
     step: float,
     min_sep_mm: float,
     si_sep_mm: float,
+    via_sep_mm: float = 0.0,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute exact per-layer Euclidean obstacle & SI proximity fields in parallel across CPU cores."""
+    """Compute exact per-layer Euclidean obstacle & SI proximity fields in parallel across CPU cores.
+
+    When ``via_sep_mm > 0``, returns a bit-packed ``uint8`` obstacle mask where:
+    - bit 0 (``1``): track blocked
+    - bit 1 (``2``): via blocked (enforces full via radius + clearance)
+    Otherwise returns a ``bool`` track-blocked mask (backwards compatible).
+    """
     nz, ny, nx = copper_grid.shape
-    blocked = np.empty((nz, ny, nx), dtype=bool)
+    use_via_bits = via_sep_mm > 0.0
+    blocked = np.empty((nz, ny, nx), dtype=np.uint8 if use_via_bits else bool)
     proximity = np.zeros((nz, ny, nx), dtype=np.float32)
     denom = max(0.05, si_sep_mm - min_sep_mm)
 
@@ -129,11 +137,20 @@ def build_obstacle_and_proximity_parallel(
         foreign = (copper_grid[z] != 0) & (copper_grid[z] != nid)
         if np.any(foreign):
             dist_mm = distance_transform_edt(~foreign) * step
-            blocked[z] = (dist_mm < min_sep_mm) | edge_mask
+            trk_blk = (dist_mm < min_sep_mm) | edge_mask
+            if use_via_bits:
+                via_blk = (dist_mm < via_sep_mm) | edge_mask
+                blocked[z] = trk_blk.astype(np.uint8) | (via_blk.astype(np.uint8) << 1)
+            else:
+                blocked[z] = trk_blk
             soft = np.clip((si_sep_mm - dist_mm) / denom, 0.0, 1.0)
             proximity[z] = (soft * soft * 0.85).astype(np.float32)
         else:
-            blocked[z] = edge_mask
+            if use_via_bits:
+                e_u8 = edge_mask.astype(np.uint8)
+                blocked[z] = e_u8 | (e_u8 << 1)
+            else:
+                blocked[z] = edge_mask
 
     if nz == 1:
         _compute_layer(0)

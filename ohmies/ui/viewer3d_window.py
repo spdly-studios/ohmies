@@ -585,8 +585,12 @@ class Ohmies3DWindow(wx.Frame):
         self._viewport.camera.fit_to_radius(scene.bounding_radius)
         if self._chip_dof.GetValue():
             self._viewport.camera.aperture = scene.bounding_radius * 0.006
-        tag = f"{scene.triangle_count:,} TRIS"
-        self._scene_badge.set_badge(tag, ACCENT_CYAN)
+        if msg.startswith("WARNING:"):
+            tag = f"FALLBACK · {scene.triangle_count:,} TRIS"
+            self._scene_badge.set_badge(tag, ACCENT_AMBER)
+        else:
+            tag = f"{scene.triangle_count:,} TRIS"
+            self._scene_badge.set_badge(tag, ACCENT_CYAN)
         self._lbl_status.SetLabel(msg)
         self._needs_reset = True
 

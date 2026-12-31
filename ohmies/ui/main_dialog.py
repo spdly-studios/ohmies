@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import subprocess
@@ -37,7 +38,12 @@ from ..jlcpcb import (
     default_jlc_profile_for_layers,
     stackup_for_jlc_profile,
 )
-from ..kicad_sexpr import save_copper_pours_kicad_pcb, save_placed_kicad_pcb, save_routed_kicad_pcb
+from ..kicad_sexpr import (
+    save_copper_pours_kicad_pcb,
+    save_placed_kicad_pcb,
+    save_routed_kicad_pcb,
+    save_silkscreen_kicad_pcb,
+)
 from ..models import BoardModel, DesignRules, Footprint, RoutingStats, SIReport, Stackup, Track, Via
 from ..net_classifier import classify_nets
 from ..placer import auto_place_board
@@ -105,6 +111,7 @@ class OhmiesDialog(wx.Dialog):
         place_callback: Optional[Callable[[List[Footprint]], int]] = None,
         silk_callback: Optional[Callable[[List[SilkscreenPlacement]], int]] = None,
         pour_callback: Optional[Callable[[list], int]] = None,
+        apply_all_callback: Optional[Callable[..., dict]] = None,
         mode_label: str = "",
     ):
         super().__init__(
@@ -135,8 +142,19 @@ class OhmiesDialog(wx.Dialog):
         self.place_callback = place_callback
         self.silk_callback = silk_callback
         self.pour_callback = pour_callback
+        self.apply_all_callback = apply_all_callback
+        self.mode_label = mode_label
         self._did_auto_place = False
+        self._dirty_place = False
+        self._dirty_routes = False
+        self._dirty_pours = False
+        self._dirty_silk = False
         self._silk_placements: List[SilkscreenPlacement] = []
+        ref_counts: dict[str, int] = {}
+        for _fp in board.footprints:
+            if _fp.ref:
+                ref_counts[_fp.ref] = ref_counts.get(_fp.ref, 0) + 1
+        self._duplicate_refs: List[str] = sorted(r for r, c in ref_counts.items() if c > 1)
         self.backend: Optional[ComputeBackend] = None
         self._gpu_ready = threading.Event()
         self._cancel_event = threading.Event()
@@ -191,8 +209,7 @@ class OhmiesDialog(wx.Dialog):
         self.backend = backend
         self._gpu_ready.set()
         classify_nets(self.board, self.stackup, self.rules)
-        prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
-        apply_config_set_rules(self.config_set, self.rules, self.stackup, preserve_user_widths=True)
+        prof = apply_adaptive_profile(self.board, self.stackup, self.rules, preserve_explicit=True)
         audit = audit_board_standards(self.board, self.stackup, self.rules)
         jlc = audit_jlcpcb(self.board, self.stackup, self.rules, self.jlc_profile, self._silk_placements)
         wx.CallAfter(self._on_bootstrap_done, backend, prof, audit, jlc)
@@ -215,6 +232,11 @@ class OhmiesDialog(wx.Dialog):
         )
         self.canvas.jlc_edge_mm = max(self.jlc_profile.std_min_edge_mm, self.spin_edge.GetValue())
         self.canvas.Refresh(False)
+        if self._duplicate_refs:
+            prev = ", ".join(self._duplicate_refs[:8]) + ("…" if len(self._duplicate_refs) > 8 else "")
+            self.lbl_status.SetLabel(
+                f"Warning: {len(self._duplicate_refs)} duplicate footprint ref(s) ({prev}) — clean duplicates before placing/applying."
+            )
 
     def _update_jlc_badge(self, jlc: JLCPCBAuditReport) -> None:
         col = ACCENT_PRIMARY if jlc.cost_tier.startswith("Standard") else (
@@ -983,6 +1005,11 @@ class OhmiesDialog(wx.Dialog):
         self._refresh_jlc_audit(switch_page=False)
         self.canvas.jlc_edge_mm = max(self.jlc_profile.std_min_edge_mm, self.spin_edge.GetValue())
         self.canvas.Refresh(False)
+        if self._duplicate_refs:
+            prev = ", ".join(self._duplicate_refs[:8]) + ("…" if len(self._duplicate_refs) > 8 else "")
+            self.lbl_status.SetLabel(
+                f"Warning: {len(self._duplicate_refs)} duplicate footprint ref(s) ({prev}) — clean duplicates before placing/applying."
+            )
         self.lbl_status.SetLabel(f"Applied zero-fee {self.jlc_profile.label} rules.")
 
     def _apply_mode_preset(self) -> None:
@@ -1064,31 +1091,60 @@ class OhmiesDialog(wx.Dialog):
         self._select_data_sub(SUB_NETS)
         self.lbl_status.SetLabel(f"Re-detected wire types for {len(self.board.net_rules)} nets.")
 
+    def _snapshot_board_state(self) -> dict:
+        return {
+            "footprints": copy.deepcopy(self.board.footprints),
+            "pads": copy.deepcopy(self.board.pads),
+            "keepouts": copy.deepcopy(self.board.keepouts),
+            "tracks": copy.deepcopy(self.board.tracks),
+            "vias": copy.deepcopy(self.board.vias),
+            "copper_pours": copy.deepcopy(self.board.copper_pours),
+            "silk": copy.deepcopy(self._silk_placements),
+        }
+
+    def _restore_board_state(self, snap: dict) -> None:
+        self.board.footprints = snap["footprints"]
+        self.board.pads = snap["pads"]
+        self.board.keepouts = snap["keepouts"]
+        self.board.tracks = snap["tracks"]
+        self.board.vias = snap["vias"]
+        self.board.copper_pours = snap["copper_pours"]
+        self._silk_placements = snap["silk"]
+
     def _on_auto_place(self, evt) -> None:
         self.flow_panel.set_active_step(0)
         self.flow_panel.set_step_enabled(0, False)
         self.lbl_status.SetLabel("Placing footprints strictly inside Edge.Cuts…")
         edge_m = max(0.50, self.spin_edge.GetValue())
         snap = 0.25 if self.chip_snap.GetValue() else 0.0
-        self.board.tracks = []
-        self.board.vias = []
+        backup = self._snapshot_board_state()
 
         def worker():
-            pstats = auto_place_board(self.board, edge_margin_mm=edge_m, snap_grid_mm=snap)
-            prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
-            apply_config_set_rules(self.config_set, self.rules, self.stackup, preserve_user_widths=True)
-            audit = audit_board_standards(self.board, self.stackup, self.rules)
-            jlc = audit_jlcpcb(self.board, self.stackup, self.rules, self.jlc_profile, self._silk_placements)
-            wx.CallAfter(self._on_place_done, pstats, prof, audit, jlc)
+            try:
+                pstats = auto_place_board(self.board, edge_margin_mm=edge_m, snap_grid_mm=snap)
+                # Moving footprints invalidates previously routed copper
+                had_copper = bool(self.board.tracks or self.board.vias)
+                self.board.tracks = []
+                self.board.vias = []
+                prof = apply_adaptive_profile(self.board, self.stackup, self.rules, preserve_explicit=True)
+                audit = audit_board_standards(self.board, self.stackup, self.rules)
+                jlc = audit_jlcpcb(self.board, self.stackup, self.rules, self.jlc_profile, self._silk_placements)
+                wx.CallAfter(self._on_place_done, pstats, prof, audit, jlc, had_copper)
+            except Exception as exc:
+                self._restore_board_state(backup)
+                wx.CallAfter(self._on_route_error, f"Auto-place failed (board restored): {exc}")
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_place_done(self, pstats, prof, audit, jlc: JLCPCBAuditReport) -> None:
+    def _on_place_done(self, pstats, prof, audit, jlc: JLCPCBAuditReport, had_copper: bool = False) -> None:
         if not self or self.IsBeingDeleted():
             return
         self.flow_panel.set_step_enabled(0, True)
         self.flow_panel.mark_step_done(0, True)
         self._did_auto_place = True
+        self._dirty_place = True
+        if had_copper:
+            self._dirty_routes = True
         self.board_profile = prof
         self.last_jlc = jlc
         self._update_jlc_badge(jlc)
@@ -1157,8 +1213,7 @@ class OhmiesDialog(wx.Dialog):
                 self.backend = backend
                 if not self.board.net_rules:
                     classify_nets(self.board, self.stackup, self.rules)
-                prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
-                apply_config_set_rules(self.config_set, self.rules, self.stackup, preserve_user_widths=True)
+                prof = apply_adaptive_profile(self.board, self.stackup, self.rules, preserve_explicit=True)
                 router = OhmiesRouter(
                     board=self.board, stackup=self.stackup, rules=self.rules,
                     backend=backend,
@@ -1187,6 +1242,7 @@ class OhmiesDialog(wx.Dialog):
         self._routing_busy = False
         self.flow_panel.set_running(False)
         self.flow_panel.mark_step_done(1, stats.completion_pct >= 99.9)
+        self._dirty_routes = True
         self.gauge.SetValue(100)
         self.last_stats = stats
         self.last_report = report
@@ -1296,6 +1352,7 @@ class OhmiesDialog(wx.Dialog):
         self.canvas.Refresh(False)
         self._refresh_jlc_audit(switch_page=False)
         if cpstats.zones_created:
+            self._dirty_pours = True
             self.flow_panel.mark_step_done(2, True)
             pretty_layers = ", ".join(friendly_layer_name(l, self.stackup, include_role=True) for l in cpstats.layers_poured)
             self.lbl_status.SetLabel(f"Copper pour: {cpstats.zones_created} zone(s) on {pretty_layers} ({edge_m:.2f} mm edge margin)")
@@ -1325,6 +1382,7 @@ class OhmiesDialog(wx.Dialog):
         self.flow_panel.set_step_enabled(3, True)
         self.flow_panel.mark_step_done(3, sstats.collisions_remaining == 0)
         self._silk_placements = sstats.placements
+        self._dirty_silk = bool(sstats.placements)
         self.canvas.set_silkscreen_placements(sstats.placements)
         self._refresh_jlc_audit(switch_page=False)
         ub = f" · {sstats.under_body_remaining} under body" if sstats.under_body_remaining else " · 0 under body"
@@ -1352,6 +1410,8 @@ class OhmiesDialog(wx.Dialog):
         self.flow_panel.set_running(True, 0)
         self.gauge.SetValue(5)
 
+        backup = self._snapshot_board_state()
+
         def worker():
             try:
                 self._gpu_ready.wait(timeout=15.0)
@@ -1363,14 +1423,16 @@ class OhmiesDialog(wx.Dialog):
                 self.board.tracks = []
                 self.board.vias = []
                 pstats = auto_place_board(self.board, edge_margin_mm=edge_m, snap_grid_mm=snap)
-                self._did_auto_place = True
+                if self._cancel_event.is_set():
+                    self._restore_board_state(backup)
+                    wx.CallAfter(self._on_route_error, "Cancelled — previous board state restored.")
+                    return
                 wx.CallAfter(self.flow_panel.mark_step_done, 0, True)
 
                 wx.CallAfter(self.flow_panel.set_active_step, 1)
                 wx.CallAfter(self._on_progress, "2/4 Applying JLCPCB & IPC rules…", 0.24)
                 classify_nets(self.board, self.stackup, self.rules)
-                prof = apply_adaptive_profile(self.board, self.stackup, self.rules)
-                apply_config_set_rules(self.config_set, self.rules, self.stackup, preserve_user_widths=True)
+                prof = apply_adaptive_profile(self.board, self.stackup, self.rules, preserve_explicit=True)
 
                 router = OhmiesRouter(
                     board=self.board, stackup=self.stackup, rules=self.rules,
@@ -1379,6 +1441,10 @@ class OhmiesDialog(wx.Dialog):
                     cancel_event=self._cancel_event,
                 )
                 tracks, vias, stats = router.route()
+                if self._cancel_event.is_set():
+                    self._restore_board_state(backup)
+                    wx.CallAfter(self._on_route_error, "Cancelled — previous board state restored.")
+                    return
                 wx.CallAfter(self.flow_panel.mark_step_done, 1, stats.completion_pct >= 99.9)
 
                 wx.CallAfter(self.flow_panel.set_active_step, 2)
@@ -1412,20 +1478,31 @@ class OhmiesDialog(wx.Dialog):
                 report = analyze_signal_integrity(self.board, self.stackup, self.rules)
                 audit = audit_board_standards(self.board, self.stackup, self.rules)
                 jlc = audit_jlcpcb(self.board, self.stackup, self.rules, self.jlc_profile, sstats.placements)
-                wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit, jlc)
+                wx.CallAfter(self._on_full_flow_done, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit, jlc, want_pour, want_silk)
             except Exception as exc:
-                wx.CallAfter(self._on_route_error, str(exc))
+                self._restore_board_state(backup)
+                wx.CallAfter(self._on_route_error, f"{exc} (board restored)")
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_full_flow_done(self, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit, jlc: JLCPCBAuditReport) -> None:
+    def _on_full_flow_done(
+        self, pstats, tracks, vias, stats, cpstats, sstats, report, prof, audit, jlc: JLCPCBAuditReport,
+        want_pour: bool = True, want_silk: bool = True,
+    ) -> None:
         if not self or self.IsBeingDeleted():
             return
         self._routing_busy = False
         self.flow_panel.set_running(False)
         self.flow_panel.set_active_step(0)
-        for i in range(4):
-            self.flow_panel.mark_step_done(i, True)
+        self.flow_panel.mark_step_done(0, True)
+        self.flow_panel.mark_step_done(1, stats.completion_pct >= 99.9)
+        self.flow_panel.mark_step_done(2, bool(want_pour and cpstats.zones_created > 0))
+        self.flow_panel.mark_step_done(3, bool(want_silk and sstats.collisions_remaining == 0))
+        self._did_auto_place = True
+        self._dirty_place = True
+        self._dirty_routes = True
+        self._dirty_pours = bool(want_pour and cpstats.zones_created)
+        self._dirty_silk = bool(want_silk and sstats.placements)
         self.gauge.SetValue(100)
         self.last_stats = stats
         self.last_report = report
@@ -1458,39 +1535,217 @@ class OhmiesDialog(wx.Dialog):
             f"SI {report.score} · JLC {jlc.score} ({jlc.cost_tier})"
         )
 
+    def _prompt_apply_options(self) -> Optional[dict]:
+        """Show Apply Options dialog letting the user pick stages and replace/merge mode."""
+        avail_place = self._dirty_place
+        avail_routes = self._dirty_routes or bool(self.board.tracks or self.board.vias)
+        avail_pours = self._dirty_pours and bool(self.board.copper_pours)
+        avail_silk = self._dirty_silk and bool(self._silk_placements)
+        if not any((avail_place, avail_routes, avail_pours, avail_silk)):
+            return None
+
+        dlg = wx.Dialog(self, title="Apply to KiCad — Options", style=wx.DEFAULT_DIALOG_STYLE)
+        dlg.SetBackgroundColour(BG_PANEL)
+        root = wx.BoxSizer(wx.VERTICAL)
+
+        hdr = wx.StaticText(dlg, label="Choose what to write and how to handle existing board copper:")
+        hdr.SetForegroundColour(TEXT_PRIMARY)
+        root.Add(hdr, 0, wx.ALL, 12)
+
+        if self._duplicate_refs:
+            prev = ", ".join(self._duplicate_refs[:6]) + ("…" if len(self._duplicate_refs) > 6 else "")
+            warn = wx.StaticText(
+                dlg,
+                label=(
+                    f"Warning: {len(self._duplicate_refs)} duplicate footprint ref(s) found ({prev}).\n"
+                    "Applying Placement or Silkscreen may collapse duplicate copies onto one spot."
+                ),
+            )
+            warn.SetForegroundColour(ACCENT_AMBER)
+            root.Add(warn, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        stage_box = wx.StaticBox(dlg, label="Stages to Apply")
+        stage_box.SetForegroundColour(TEXT_PRIMARY)
+        st_sz = wx.StaticBoxSizer(stage_box, wx.VERTICAL)
+        cb_place = wx.CheckBox(dlg, label="Placement (unlocked footprints)")
+        cb_routes = wx.CheckBox(dlg, label=f"Routes & vias ({len(self.board.tracks)} seg, {len(self.board.vias)} via)")
+        cb_pours = wx.CheckBox(dlg, label=f"Copper pours ({len(self.board.copper_pours)} zone)")
+        cb_silk = wx.CheckBox(dlg, label=f"Silkscreen labels ({len(self._silk_placements)} label)")
+        for cb, flag, has_it in (
+            (cb_place, self._dirty_place, avail_place),
+            (cb_routes, self._dirty_routes, avail_routes),
+            (cb_pours, self._dirty_pours and bool(self.board.copper_pours), avail_pours),
+            (cb_silk, self._dirty_silk and bool(self._silk_placements), avail_silk),
+        ):
+            cb.SetForegroundColour(TEXT_PRIMARY)
+            cb.SetValue(bool(flag))
+            cb.Enable(bool(has_it))
+            st_sz.Add(cb, 0, wx.ALL, 4)
+        root.Add(st_sz, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        route_choices = [
+            "Replace unlocked tracks & vias (keep locked)",
+            "Merge — keep existing copper & add new",
+            "Replace fully — delete ALL tracks & vias (incl. locked)",
+        ]
+        rb_routes = wx.RadioBox(dlg, label="Existing Routes & Vias", choices=route_choices, majorDimension=1)
+        rb_routes.SetForegroundColour(TEXT_PRIMARY)
+        rb_routes.SetSelection(0)
+        root.Add(rb_routes, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        pour_choices = [
+            "Replace Ohmies pours (keep user zones)",
+            "Merge — keep existing zones & add new",
+            "Replace fully — delete ALL copper zones",
+        ]
+        rb_pours = wx.RadioBox(dlg, label="Existing Copper Pours", choices=pour_choices, majorDimension=1)
+        rb_pours.SetForegroundColour(TEXT_PRIMARY)
+        rb_pours.SetSelection(0)
+        root.Add(rb_pours, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        btns = dlg.CreateButtonSizer(wx.OK | wx.CANCEL)
+        if btns:
+            root.Add(btns, 0, wx.EXPAND | wx.ALL, 12)
+        dlg.SetSizerAndFit(root)
+
+        try:
+            if dlg.ShowModal() != wx.ID_OK:
+                return {"cancelled": True}
+            rmap = ("replace_unlocked", "merge", "replace_all")
+            pmap = ("replace_ohmies", "merge", "replace_all")
+            return {
+                "cancelled": False,
+                "do_place": cb_place.IsEnabled() and cb_place.GetValue(),
+                "do_routes": cb_routes.IsEnabled() and cb_routes.GetValue(),
+                "do_pours": cb_pours.IsEnabled() and cb_pours.GetValue(),
+                "do_silk": cb_silk.IsEnabled() and cb_silk.GetValue(),
+                "route_mode": rmap[rb_routes.GetSelection()],
+                "pour_mode": pmap[rb_pours.GetSelection()],
+            }
+        finally:
+            dlg.Destroy()
+
+    def _run_apply_stages(self, opts: Optional[dict] = None) -> str:
+        """Apply chosen stages using selected replace/merge mode; clear applied dirty flags."""
+        msg_parts: List[str] = []
+        if opts is None:
+            do_place = self._dirty_place
+            do_routes = self._dirty_routes
+            do_pours = self._dirty_pours and bool(self.board.copper_pours)
+            do_silk = self._dirty_silk and bool(self._silk_placements)
+            route_mode = "replace_unlocked"
+            pour_mode = "replace_ohmies"
+        else:
+            do_place = bool(opts.get("do_place"))
+            do_routes = bool(opts.get("do_routes"))
+            do_pours = bool(opts.get("do_pours")) and bool(self.board.copper_pours)
+            do_silk = bool(opts.get("do_silk")) and bool(self._silk_placements)
+            route_mode = str(opts.get("route_mode", "replace_unlocked"))
+            pour_mode = str(opts.get("pour_mode", "replace_ohmies"))
+
+        if not any((do_place, do_routes, do_pours, do_silk)):
+            return "no pending stage changes to apply"
+
+        if self.apply_all_callback is not None:
+            res = self.apply_all_callback(
+                footprints=self.board.footprints if do_place else None,
+                tracks=self.board.tracks if do_routes else None,
+                vias=self.board.vias if do_routes else None,
+                pours=self.board.copper_pours if do_pours else None,
+                silk_placements=self._silk_placements if do_silk else None,
+                route_mode=route_mode,
+                pour_mode=pour_mode,
+            )
+            if do_place:
+                msg_parts.append(f"moved {res.get('footprints', 0)} footprints")
+            if do_routes:
+                msg_parts.append(f"committed {res.get('tracks', 0)} segments and {res.get('vias', 0)} vias ({route_mode})")
+            if do_pours:
+                msg_parts.append(f"poured {res.get('pours', 0)} copper zone(s) ({pour_mode})")
+            if do_silk:
+                msg_parts.append(f"placed {res.get('silk', 0)} silkscreen labels")
+        elif self.apply_callback is not None:
+            if do_place and self.place_callback is not None:
+                np_cnt = self.place_callback(self.board.footprints)
+                msg_parts.append(f"moved {np_cnt} footprints")
+            if do_routes:
+                try:
+                    nt, nv = self.apply_callback(self.board.tracks, self.board.vias, route_mode=route_mode)
+                except TypeError:
+                    nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
+                msg_parts.append(f"committed {nt} segments and {nv} vias ({route_mode})")
+            if do_pours and self.pour_callback is not None:
+                try:
+                    nz = self.pour_callback(self.board.copper_pours, pour_mode=pour_mode)
+                except TypeError:
+                    nz = self.pour_callback(self.board.copper_pours)
+                msg_parts.append(f"poured {nz} copper zone(s) ({pour_mode})")
+            if do_silk and self.silk_callback is not None:
+                ns = self.silk_callback(self._silk_placements)
+                msg_parts.append(f"placed {ns} silkscreen labels")
+        elif self.board.source_path:
+            if do_place:
+                save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
+            if do_routes:
+                save_routed_kicad_pcb(
+                    self.board.source_path, self.board.source_path, self.board,
+                    self.board.tracks, self.board.vias, route_mode=route_mode,
+                )
+            if do_pours:
+                save_copper_pours_kicad_pcb(
+                    self.board.source_path, self.board.source_path, self.board,
+                    self.board.copper_pours, pour_mode=pour_mode,
+                )
+            if do_silk:
+                save_silkscreen_kicad_pcb(self.board.source_path, self.board.source_path, self._silk_placements)
+            msg_parts.append(f"saved {self.board.source_path} ({route_mode}, {pour_mode})")
+        else:
+            return "nothing to apply"
+
+        if do_place:
+            self._dirty_place = False
+        if do_routes:
+            self._dirty_routes = False
+        if do_pours:
+            self._dirty_pours = False
+        if do_silk:
+            self._dirty_silk = False
+        return ", ".join(msg_parts)
+
     def _on_apply(self, evt) -> None:
+        opts = self._prompt_apply_options()
+        if opts is None:
+            self.lbl_status.SetLabel("Nothing to apply — run a stage first.")
+            return
+        if opts.get("cancelled"):
+            self.lbl_status.SetLabel("Apply cancelled.")
+            return
+        if not any((opts.get("do_place"), opts.get("do_routes"), opts.get("do_pours"), opts.get("do_silk"))):
+            self.lbl_status.SetLabel("Apply cancelled — no stages selected.")
+            return
+
         self.btn_apply.Enable(False)
         self.lbl_status.SetLabel("Applying to KiCad…")
 
-        def worker():
-            msg_parts = []
+        # SWIG (`pcbnew.Refresh()`) must execute on the main GUI thread!
+        if self.mode_label == "SWIG":
             try:
-                if self.apply_callback is not None:
-                    if self._did_auto_place and self.place_callback is not None:
-                        np_cnt = self.place_callback(self.board.footprints)
-                        msg_parts.append(f"moved {np_cnt} footprints")
-                    nt, nv = self.apply_callback(self.board.tracks, self.board.vias)
-                    msg_parts.append(f"committed {nt} segments and {nv} vias")
-                    if self.board.copper_pours and self.pour_callback is not None:
-                        nz = self.pour_callback(self.board.copper_pours)
-                        msg_parts.append(f"poured {nz} copper zone(s)")
-                    if self._silk_placements and self.silk_callback is not None:
-                        ns = self.silk_callback(self._silk_placements)
-                        msg_parts.append(f"placed {ns} silkscreen labels")
-                    summary = ", ".join(msg_parts)
-                elif self.board.source_path:
-                    if self._did_auto_place:
-                        save_placed_kicad_pcb(self.board.source_path, self.board.source_path, self.board.footprints)
-                    save_routed_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.tracks, self.board.vias)
-                    if self.board.copper_pours:
-                        save_copper_pours_kicad_pcb(self.board.source_path, self.board.source_path, self.board, self.board.copper_pours)
-                    summary = f"saved {self.board.source_path}"
-                else:
-                    summary = "nothing to apply"
+                wx.BeginBusyCursor()
+                summary = self._run_apply_stages(opts)
+                self._on_apply_done(summary)
+            except Exception as exc:
+                self._on_apply_error(str(exc))
+            finally:
+                if wx.IsBusy():
+                    wx.EndBusyCursor()
+            return
+
+        def worker():
+            try:
+                summary = self._run_apply_stages(opts)
                 wx.CallAfter(self._on_apply_done, summary)
             except Exception as exc:
-                partial = f" (already applied: {', '.join(msg_parts)})" if msg_parts else ""
-                wx.CallAfter(self._on_apply_error, f"{exc}{partial}")
+                wx.CallAfter(self._on_apply_error, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
 

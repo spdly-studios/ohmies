@@ -33,7 +33,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .models import BoardModel, DesignRules, NetRule, Stackup, Track, Via
 
-CLEARANCE_FLOOR_MM = 0.20
+CLEARANCE_FLOOR_MM = 0.10
 BUCKET_MM = 4.0
 
 

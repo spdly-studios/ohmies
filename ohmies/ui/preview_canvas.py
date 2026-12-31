@@ -10,6 +10,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import wx
 
+from ..connectivity import mst_edges as _mst_edges
 from ..copper_pour import _inset_polygon
 from ..design_rules_db import get_wire_profile
 from ..models import BoardModel, Pad
@@ -30,28 +31,6 @@ def _point_to_seg_dist(px: float, py: float, x1: float, y1: float, x2: float, y2
         return math.hypot(px - x1, py - y1)
     t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
-
-
-def _mst_edges(pads: List[Pad]) -> List[Tuple[Pad, Pad]]:
-    if len(pads) < 2:
-        return []
-    in_tree = [pads[0]]
-    rem = list(pads[1:])
-    edges: List[Tuple[Pad, Pad]] = []
-    while rem:
-        bi = 0
-        bd = 1e18
-        ba = in_tree[0]
-        for i, c in enumerate(rem):
-            for s in in_tree:
-                d = math.hypot(c.x_mm - s.x_mm, c.y_mm - s.y_mm)
-                if d < bd:
-                    bd = d
-                    bi = i
-                    ba = s
-        edges.append((ba, rem[bi]))
-        in_tree.append(rem.pop(bi))
-    return edges
 
 
 class BoardPreviewCanvas(wx.Panel):

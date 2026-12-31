@@ -25,6 +25,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 def main() -> int:
     import wx
     from ohmies.kicad_ipc import (
+        apply_all_via_ipc,
         apply_copper_pours_via_ipc,
         apply_placements_via_ipc,
         apply_routes_via_ipc,
@@ -49,8 +50,8 @@ def main() -> int:
         )
         return 1
 
-    def on_apply(tracks, vias):
-        return apply_routes_via_ipc(kboard, tracks, vias, replace_existing=True)
+    def on_apply(tracks, vias, route_mode="replace_unlocked"):
+        return apply_routes_via_ipc(kboard, tracks, vias, route_mode=route_mode)
 
     def on_place(footprints):
         return apply_placements_via_ipc(kboard, footprints)
@@ -58,12 +59,33 @@ def main() -> int:
     def on_silk(placements):
         return apply_silkscreen_via_ipc(kboard, placements)
 
-    def on_pour(pours):
-        return apply_copper_pours_via_ipc(kboard, pours)
+    def on_pour(pours, pour_mode="replace_ohmies"):
+        return apply_copper_pours_via_ipc(kboard, pours, pour_mode=pour_mode)
+
+    def on_apply_all(
+        footprints=None,
+        tracks=None,
+        vias=None,
+        pours=None,
+        silk_placements=None,
+        route_mode="replace_unlocked",
+        pour_mode="replace_ohmies",
+    ):
+        return apply_all_via_ipc(
+            kboard,
+            footprints=footprints,
+            tracks=tracks,
+            vias=vias,
+            pours=pours,
+            silk_placements=silk_placements,
+            route_mode=route_mode,
+            pour_mode=pour_mode,
+        )
 
     dlg = OhmiesDialog(
         None, board=board_model,
         apply_callback=on_apply, place_callback=on_place, silk_callback=on_silk, pour_callback=on_pour,
+        apply_all_callback=on_apply_all,
     )
     dlg.ShowModal()
     dlg.Destroy()

@@ -6,9 +6,9 @@
   "summary": {
     "si_score": 95,
     "total_nets": 5,
-    "total_length_mm": 124.73,
+    "total_length_mm": 124.52,
     "total_vias": 0,
-    "max_ir_drop_mv": 75.53,
+    "max_ir_drop_mv": 62.73,
     "max_parallel_crosstalk_mm": 8.7,
     "max_diff_skew_mm": 0.0,
     "warning_count": 1,
@@ -32,8 +32,8 @@
       "z0_error_pct": null,
       "delay_ps": 128.28,
       "dc_resistance_ohm": 0.0229,
-      "ir_drop_mv": 18.35,
-      "current_density_a_mm2": 45.98,
+      "ir_drop_mv": 13.77,
+      "current_density_a_mm2": 34.48,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0
@@ -41,7 +41,7 @@
     "GND": {
       "net_name": "GND",
       "role": "ground",
-      "length_mm": 63.937,
+      "length_mm": 63.723,
       "width_mm": 0.5,
       "via_count": 0,
       "layer_list": [
@@ -50,10 +50,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 351.94,
-      "dc_resistance_ohm": 0.0629,
-      "ir_drop_mv": 75.53,
-      "current_density_a_mm2": 68.97,
+      "delay_ps": 350.76,
+      "dc_resistance_ohm": 0.0627,
+      "ir_drop_mv": 62.73,
+      "current_density_a_mm2": 57.47,
       "max_parallel_crosstalk_mm": 8.7,
       "min_neighbor_gap_mm": 0.875,
       "return_path_coverage_pct": 100.0
@@ -102,7 +102,7 @@
       "net_name": "VIN",
       "role": "power",
       "length_mm": 12.8,
-      "width_mm": 0.529,
+      "width_mm": 0.5,
       "via_count": 0,
       "layer_list": [
         "F.Cu"
@@ -110,10 +110,10 @@
       "target_z0_ohm": null,
       "achieved_z0_ohm": null,
       "z0_error_pct": null,
-      "delay_ps": 70.48,
-      "dc_resistance_ohm": 0.0119,
-      "ir_drop_mv": 17.87,
-      "current_density_a_mm2": 81.48,
+      "delay_ps": 70.46,
+      "dc_resistance_ohm": 0.0126,
+      "ir_drop_mv": 12.6,
+      "current_density_a_mm2": 57.47,
       "max_parallel_crosstalk_mm": 0.0,
       "min_neighbor_gap_mm": null,
       "return_path_coverage_pct": 100.0

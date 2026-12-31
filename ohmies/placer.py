@@ -39,6 +39,7 @@ import re
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
+from .connectivity import mst_edges
 from .models import BoardModel, Footprint, Pad, PlacementStats
 from .standards_engine import estimate_loop_inductance_nh
 
@@ -363,19 +364,46 @@ def _segments_cross(ax, ay, bx, by, cx, cy, dx, dy) -> bool:
     )
 
 
-def _count_ratsnest_crossings(board: BoardModel, max_segs: int = 80) -> int:
-    """Fast approximation of MST ratsnest edge crossings (skipping GND pour nets)."""
+def _snapshot_fp(fp: Footprint, pads: List[Pad]) -> tuple:
+    """Capture exact footprint pose, courtyard, mating vector, and pad coordinates."""
+    return (
+        fp.x_mm, fp.y_mm, fp.angle_deg,
+        fp.crtyd_min_x_mm, fp.crtyd_min_y_mm, fp.crtyd_max_x_mm, fp.crtyd_max_y_mm,
+        fp.width_mm, fp.height_mm,
+        fp.mating_dx, fp.mating_dy,
+        tuple((i, pads[i].x_mm, pads[i].y_mm, pads[i].angle_deg) for i in fp.pad_indices),
+    )
+
+
+def _restore_fp(fp: Footprint, pads: List[Pad], snap: tuple) -> None:
+    """Restore exact footprint pose without rounding drift."""
+    (
+        fp.x_mm, fp.y_mm, fp.angle_deg,
+        fp.crtyd_min_x_mm, fp.crtyd_min_y_mm, fp.crtyd_max_x_mm, fp.crtyd_max_y_mm,
+        fp.width_mm, fp.height_mm,
+        fp.mating_dx, fp.mating_dy,
+        pad_snaps,
+    ) = snap
+    for i, px, py, pang in pad_snaps:
+        pads[i].x_mm = px
+        pads[i].y_mm = py
+        pads[i].angle_deg = pang
+
+
+def _count_ratsnest_crossings(board: BoardModel, max_segs: int = 120) -> int:
+    """Count real MST ratsnest edge crossings (skipping GND & >20-pad global rails)."""
     segs: List[Tuple[str, float, float, float, float]] = []
     nets: Dict[str, List[Pad]] = {}
     for p in board.pads:
         if _is_real_net(p.net_name) and not _GND_NAME_RE.search(p.net_name):
             nets.setdefault(p.net_name, []).append(p)
     for name, ps in nets.items():
-        if len(ps) < 2:
+        if len(ps) < 2 or len(ps) > 20:
             continue
-        for i in range(min(len(ps) - 1, 6)):
-            a, b = ps[i], ps[i + 1]
+        for a, b in mst_edges(ps):
             segs.append((name, a.x_mm, a.y_mm, b.x_mm, b.y_mm))
+            if len(segs) >= max_segs:
+                break
         if len(segs) >= max_segs:
             break
     cross = 0
@@ -474,27 +502,93 @@ def _check_blocked_connectors(
     return len(blocked), blocked
 
 
+def _get_fp_pad_env(
+    fp: Footprint,
+    pads: List[Pad],
+    env_cache: Optional[Dict[int, tuple]] = None,
+) -> tuple:
+    """Return cached (fx, fy, fang, x0, y0, x1, y1, entries) for fp's copper/drill pads.
+
+    Skips non-copper stencil pads (no .Cu layer and drill_mm == 0) and auto-invalidates
+    whenever (fp.x_mm, fp.y_mm, fp.angle_deg) changes.
+    """
+    fid = id(fp)
+    if env_cache is not None:
+        cached = env_cache.get(fid)
+        if cached is not None and cached[0] == fp.x_mm and cached[1] == fp.y_mm and cached[2] == fp.angle_deg:
+            return cached
+
+    entries: List[Tuple[float, float, float, float]] = []
+    x0 = y0 = 1e18
+    x1 = y1 = -1e18
+    for idx in fp.pad_indices:
+        p = pads[idx]
+        d_mm = p.drill_mm
+        if d_mm <= 0.0 and not any(l.endswith(".Cu") for l in p.layers):
+            continue
+        px, py = p.x_mm, p.y_mm
+        rd = d_mm * 0.5
+        rp = (p.size_x_mm if p.size_x_mm >= p.size_y_mm else p.size_y_mm) * 0.5
+        rm = rp if rp >= rd else rd
+        if px - rm < x0:
+            x0 = px - rm
+        if px + rm > x1:
+            x1 = px + rm
+        if py - rm < y0:
+            y0 = py - rm
+        if py + rm > y1:
+            y1 = py + rm
+        entries.append((px, py, rd, rp))
+
+    env = (fp.x_mm, fp.y_mm, fp.angle_deg, x0, y0, x1, y1, entries)
+    if env_cache is not None:
+        env_cache[fid] = env
+    return env
+
+
+def _pad_envs_conflict(
+    ea: tuple,
+    eb: tuple,
+    min_hole_gap_mm: float = 0.50,
+    min_pad_gap_mm: float = 0.25,
+) -> bool:
+    """Fast AABB + squared-distance pad/drill conflict check on precomputed pad envelopes."""
+    ents_a = ea[7]
+    ents_b = eb[7]
+    if not ents_a or not ents_b:
+        return False
+    gap = min_hole_gap_mm if min_hole_gap_mm >= min_pad_gap_mm else min_pad_gap_mm
+    if ea[5] + gap <= eb[3] or eb[5] + gap <= ea[3] or ea[6] + gap <= eb[4] or eb[6] + gap <= ea[4]:
+        return False
+    for pax, pay, rad, rap in ents_a:
+        for pbx, pby, rbd, rbp in ents_b:
+            dx = pbx - pax
+            dy = pby - pay
+            d2 = dx * dx + dy * dy
+            if rad > 0.0 and rbd > 0.0:
+                th = rad + rbd + min_hole_gap_mm
+                if d2 < th * th:
+                    return True
+            tp = rap + rbp + min_pad_gap_mm
+            if d2 < tp * tp:
+                return True
+    return False
+
+
 def _drill_or_pad_conflict(
     a: Footprint,
     b: Footprint,
     pads: List[Pad],
     min_hole_gap_mm: float = 0.50,
     min_pad_gap_mm: float = 0.25,
+    env_cache: Optional[Dict[int, tuple]] = None,
 ) -> bool:
     """Check if any two pads or drill holes from different footprints violate JLCPCB spacing."""
-    for ia in a.pad_indices:
-        pa = pads[ia]
-        ra_drill = pa.drill_mm * 0.5
-        ra_pad = max(pa.size_x_mm, pa.size_y_mm) * 0.5
-        for ib in b.pad_indices:
-            pb = pads[ib]
-            d = math.hypot(pb.x_mm - pa.x_mm, pb.y_mm - pa.y_mm)
-            if pa.drill_mm > 0 and pb.drill_mm > 0:
-                if d < ra_drill + pb.drill_mm * 0.5 + min_hole_gap_mm:
-                    return True
-            if d < ra_pad + max(pb.size_x_mm, pb.size_y_mm) * 0.5 + min_pad_gap_mm:
-                return True
-    return False
+    if not a.pad_indices or not b.pad_indices:
+        return False
+    ea = _get_fp_pad_env(a, pads, env_cache)
+    eb = _get_fp_pad_env(b, pads, env_cache)
+    return _pad_envs_conflict(ea, eb, min_hole_gap_mm, min_pad_gap_mm)
 
 
 def _fp_inside_edge(fp: Footprint, board: BoardModel, edge_mm: float = 0.50) -> bool:
@@ -513,11 +607,12 @@ def _count_conflicts(
     ov = 0
     dr = 0
     real_fps = [f for f in fps if f.role != "keepout"]
+    env_cache: Dict[int, tuple] = {}
     for i in range(len(real_fps)):
         for j in range(i + 1, len(real_fps)):
             if _overlaps(real_fps[i], real_fps[j], margin_mm):
                 ov += 1
-            if _drill_or_pad_conflict(real_fps[i], real_fps[j], pads):
+            if _drill_or_pad_conflict(real_fps[i], real_fps[j], pads, env_cache=env_cache):
                 dr += 1
     outside = [
         f.ref for f in real_fps
@@ -592,14 +687,34 @@ def _has_any_conflict(
     edge_conns: List[Footprint],
     shoulders: Dict[str, float],
     margin_mm: float,
+    env_cache: Optional[Dict[int, tuple]] = None,
+    other_packed: Optional[List[Tuple[float, float, float, float, Optional[tuple]]]] = None,
 ) -> bool:
     if _port_clear_conflict(fp, edge_conns, board, shoulders) is not None:
         return True
+    half_m = margin_mm * 0.5
+    fx0, fy0, fx1, fy1 = fp.world_bbox(half_m)
+    ea = _get_fp_pad_env(fp, pads, env_cache) if fp.pad_indices else None
+    ea_has = bool(ea is not None and ea[7])
+    if other_packed is not None:
+        for ox0, oy0, ox1, oy1, eb in other_packed:
+            if fx0 < ox1 and fx1 > ox0 and fy0 < oy1 and fy1 > oy0:
+                return True
+            if ea_has and eb is not None:
+                if _pad_envs_conflict(ea, eb):
+                    return True
+        return False
+    fp_ref = fp.ref
     for o in others:
-        if o.ref == fp.ref:
+        if o.ref == fp_ref:
             continue
-        if _overlaps(fp, o, margin_mm) or _drill_or_pad_conflict(fp, o, pads):
+        ox0, oy0, ox1, oy1 = o.world_bbox(half_m)
+        if fx0 < ox1 and fx1 > ox0 and fy0 < oy1 and fy1 > oy0:
             return True
+        if ea_has and o.pad_indices:
+            eb = _get_fp_pad_env(o, pads, env_cache)
+            if _pad_envs_conflict(ea, eb):
+                return True
     return False
 
 
@@ -672,10 +787,13 @@ def _find_free_slot_spiral(
     shoulders: Dict[str, float],
     margin_mm: float = 0.35,
     edge_mm: float = 0.6,
+    env_cache: Optional[Dict[int, tuple]] = None,
 ) -> bool:
     """Spiral search strictly INSIDE Edge.Cuts and outside connector corridors."""
     x0, y0, x1, y1 = board.bounds()
     cx_b, cy_b = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    if env_cache is None:
+        env_cache = {}
 
     _clamp_to_board(fp, pads, board, edge_mm)
     start_cx, start_cy = fp.bbox_center()
@@ -684,10 +802,23 @@ def _find_free_slot_spiral(
     step = 0.85
     max_r = max(x1 - x0, y1 - y0)
 
+    half_m = margin_mm * 0.5
+    fp_ref = fp.ref
+    other_packed: List[Tuple[float, float, float, float, Optional[tuple]]] = []
+    for o in others:
+        if o.ref == fp_ref:
+            continue
+        ox0, oy0, ox1, oy1 = o.world_bbox(half_m)
+        eb = _get_fp_pad_env(o, pads, env_cache) if o.pad_indices else None
+        other_packed.append((ox0, oy0, ox1, oy1, eb if (eb is not None and eb[7]) else None))
+
     if _fp_inside_edge(fp, board, edge_mm) and not _has_any_conflict(
-        fp, others, pads, board, edge_conns, shoulders, margin_mm
+        fp, others, pads, board, edge_conns, shoulders, margin_mm, env_cache=env_cache, other_packed=other_packed
     ):
         return True
+
+    # Deduplicate clamped coordinates so off-board ring points never re-test the same border spot!
+    visited: Set[Tuple[int, int]] = {(int(round(fp.x_mm * 10.0)), int(round(fp.y_mm * 10.0)))}
 
     for ring in range(1, int(max_r / step) + 2):
         r = ring * step
@@ -698,9 +829,16 @@ def _find_free_slot_spiral(
             tcy = start_cy + math.sin(ang) * r
             _move_fp_center_to(fp, pads, tcx, tcy)
             _clamp_to_board(fp, pads, board, edge_mm)
+            vk = (int(round(fp.x_mm * 10.0)), int(round(fp.y_mm * 10.0)))
+            if vk in visited:
+                continue
+            visited.add(vk)
             if not _fp_inside_edge(fp, board, edge_mm):
                 continue
-            if not _has_any_conflict(fp, others, pads, board, edge_conns, shoulders, margin_mm):
+            if not _has_any_conflict(
+                fp, others, pads, board, edge_conns, shoulders, margin_mm,
+                env_cache=env_cache, other_packed=other_packed,
+            ):
                 return True
 
     gx_step = max(1.0, fp.width_mm * 0.45)
@@ -716,9 +854,16 @@ def _find_free_slot_spiral(
     candidates.sort(key=lambda t: t[0])
     for _, xx, yy in candidates:
         _move_fp_center_to(fp, pads, xx, yy)
+        vk = (int(round(fp.x_mm * 10.0)), int(round(fp.y_mm * 10.0)))
+        if vk in visited:
+            continue
+        visited.add(vk)
         if not _fp_inside_edge(fp, board, edge_mm):
             continue
-        if not _has_any_conflict(fp, others, pads, board, edge_conns, shoulders, margin_mm):
+        if not _has_any_conflict(
+            fp, others, pads, board, edge_conns, shoulders, margin_mm,
+            env_cache=env_cache, other_packed=other_packed,
+        ):
             return True
 
     _move_fp_origin(fp, pads, clamped_x, clamped_y)
@@ -741,9 +886,12 @@ def _legalize_overlaps(
 ) -> int:
     """Resolve overlaps, drill conflicts & blocked port corridors while preserving Edge.Cuts & edge pinning."""
     resolved = 0
+    env_cache: Dict[int, tuple] = {}
+    best_hits = 1_000_000_000
+    stagnant = 0
 
     for _ in range(max_iters):
-        any_hit = False
+        iter_hits = 0
 
         # First eject any non-locked footprint sitting inside a horizontal connector's live mating corridor
         for fp in fps:
@@ -752,7 +900,7 @@ def _legalize_overlaps(
             blocker = _port_clear_conflict(fp, edge_conns, board, shoulders)
             if blocker is None:
                 continue
-            any_hit = True
+            iter_hits += 1
             resolved += 1
             sh = 0.0 if fp.connector_kind == "edge_horizontal" else shoulders.get(blocker.ref, 0.8)
             cb = _connector_corridor_bbox(blocker, board, shoulder_mm=sh)
@@ -792,25 +940,31 @@ def _legalize_overlaps(
                         _move_fp_origin(fp, pads, fp.x_mm, fp.y_mm + dy)
             _clamp_to_board(fp, pads, board, edge_mm)
 
-        # Pairwise overlap & drill conflict resolution
-        for i in range(len(fps)):
+        # Pairwise overlap & drill conflict resolution with cached bboxes
+        half_m = margin_mm * 0.5
+        n_fps = len(fps)
+        for i in range(n_fps):
             a = fps[i]
             if a.role != "mounting_hole" and a.ref not in locked_refs:
                 _clamp_to_board(a, pads, board, edge_mm)
-            for j in range(i + 1, len(fps)):
+        bboxes = [f.world_bbox(half_m) for f in fps]
+        for i in range(n_fps):
+            a = fps[i]
+            ax0, ay0, ax1, ay1 = bboxes[i]
+            for j in range(i + 1, n_fps):
                 b = fps[j]
-                if not (_overlaps(a, b, margin_mm) or _drill_or_pad_conflict(a, b, pads)):
+                bx0, by0, bx1, by1 = bboxes[j]
+                ov_hit = ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
+                if not ov_hit and not _drill_or_pad_conflict(a, b, pads, env_cache=env_cache):
                     continue
                 a_lock = a.ref in locked_refs
                 b_lock = b.ref in locked_refs
                 if a_lock and b_lock:
                     continue
 
-                any_hit = True
+                iter_hits += 1
                 resolved += 1
 
-                ax0, ay0, ax1, ay1 = a.world_bbox(margin_mm * 0.5)
-                bx0, by0, bx1, by1 = b.world_bbox(margin_mm * 0.5)
                 ov_x = max(0.45, min(ax1, bx1) - max(ax0, bx0))
                 ov_y = max(0.45, min(ay1, by1) - max(ay0, by0))
                 acx, acy = 0.5 * (ax0 + ax1), 0.5 * (ay0 + ay1)
@@ -831,6 +985,7 @@ def _legalize_overlaps(
                     else:
                         _move_fp_origin(b, pads, b.x_mm, b.y_mm + sy * (ov_y + 0.20))
                     _clamp_to_board(b, pads, board, edge_mm)
+                    bboxes[j] = b.world_bbox(half_m)
                 elif b_lock:
                     if a_pin and a.edge_side in ("left", "right"):
                         _move_fp_origin(a, pads, a.x_mm, a.y_mm - sy * (ov_y + 0.25))
@@ -841,6 +996,8 @@ def _legalize_overlaps(
                     else:
                         _move_fp_origin(a, pads, a.x_mm, a.y_mm - sy * (ov_y + 0.20))
                     _clamp_to_board(a, pads, board, edge_mm)
+                    bboxes[i] = a.world_bbox(half_m)
+                    ax0, ay0, ax1, ay1 = bboxes[i]
                 elif a_pin and not b_pin:
                     # Push ONLY the unpinned footprint completely clear!
                     if a.edge_side in ("left", "right"):
@@ -850,6 +1007,7 @@ def _legalize_overlaps(
                         push_y = (1.0 if a.edge_side == "top" else -1.0) * (ov_y + 0.25)
                         _move_fp_origin(b, pads, b.x_mm, b.y_mm + push_y)
                     _clamp_to_board(b, pads, board, edge_mm)
+                    bboxes[j] = b.world_bbox(half_m)
                 elif b_pin and not a_pin:
                     if b.edge_side in ("left", "right"):
                         push_x = (1.0 if b.edge_side == "left" else -1.0) * (ov_x + 0.25)
@@ -858,6 +1016,8 @@ def _legalize_overlaps(
                         push_y = (1.0 if b.edge_side == "top" else -1.0) * (ov_y + 0.25)
                         _move_fp_origin(a, pads, a.x_mm, a.y_mm + push_y)
                     _clamp_to_board(a, pads, board, edge_mm)
+                    bboxes[i] = a.world_bbox(half_m)
+                    ax0, ay0, ax1, ay1 = bboxes[i]
                 elif a_pin and b_pin:
                     # Always push along edge tangent axis so two edge connectors never deadlock!
                     if a.edge_side == b.edge_side:
@@ -881,6 +1041,9 @@ def _legalize_overlaps(
                             _move_fp_origin(b, pads, b.x_mm + sx * (ov_x + 0.25), b.y_mm)
                     _clamp_to_board(a, pads, board, edge_mm)
                     _clamp_to_board(b, pads, board, edge_mm)
+                    bboxes[i] = a.world_bbox(half_m)
+                    bboxes[j] = b.world_bbox(half_m)
+                    ax0, ay0, ax1, ay1 = bboxes[i]
                 else:
                     if ov_x <= ov_y:
                         shift_x, shift_y = sx * (ov_x + 0.20), 0.0
@@ -890,8 +1053,18 @@ def _legalize_overlaps(
                     _move_fp_origin(b, pads, b.x_mm + shift_x * 0.5, b.y_mm + shift_y * 0.5)
                     _clamp_to_board(a, pads, board, edge_mm)
                     _clamp_to_board(b, pads, board, edge_mm)
-        if not any_hit:
+                    bboxes[i] = a.world_bbox(half_m)
+                    bboxes[j] = b.world_bbox(half_m)
+                    ax0, ay0, ax1, ay1 = bboxes[i]
+        if iter_hits == 0:
             break
+        if iter_hits < best_hits:
+            best_hits = iter_hits
+            stagnant = 0
+        else:
+            stagnant += 1
+            if stagnant >= 18:
+                break
 
     # Deterministic fallback: 1D edge-tangent slide for edge_pinned, 2D spiral + rotation for unpinned
     for i, fp in enumerate(fps):
@@ -899,7 +1072,7 @@ def _legalize_overlaps(
             continue
         others = [fps[j] for j in range(len(fps)) if j != i]
         needs_fix = (not _fp_inside_edge(fp, board, edge_mm)) or _has_any_conflict(
-            fp, others, pads, board, edge_conns, shoulders, margin_mm
+            fp, others, pads, board, edge_conns, shoulders, margin_mm, env_cache=env_cache
         )
         if not needs_fix:
             continue
@@ -911,18 +1084,19 @@ def _legalize_overlaps(
                 )
             else:
                 placed = _find_free_slot_spiral(
-                    fp, others, pads, board, edge_conns, shoulders, margin_mm=try_margin, edge_mm=edge_mm
+                    fp, others, pads, board, edge_conns, shoulders, margin_mm=try_margin, edge_mm=edge_mm, env_cache=env_cache
                 )
             if placed:
                 break
             if (not fp.edge_pinned) and len(fp.pad_indices) >= 2:
+                snap = _snapshot_fp(fp, pads)
                 _rotate_fp_delta(fp, pads, 90.0)
                 placed = _find_free_slot_spiral(
-                    fp, others, pads, board, edge_conns, shoulders, margin_mm=try_margin, edge_mm=edge_mm
+                    fp, others, pads, board, edge_conns, shoulders, margin_mm=try_margin, edge_mm=edge_mm, env_cache=env_cache
                 )
                 if placed:
                     break
-                _rotate_fp_delta(fp, pads, -90.0)
+                _restore_fp(fp, pads, snap)
         resolved += 1
 
     # Hard final Edge.Cuts guarantee for every unlocked footprint
@@ -1211,10 +1385,12 @@ def _optimize_rotation_for_hpwl(
 ) -> float:
     if fp.edge_pinned:
         return 0.0
+    base_snap = _snapshot_fp(fp, board.pads)
     best_delta = 0.0
     best_hpwl = compute_hpwl(board, weighted=True)
     for angle in (90.0, 180.0, 270.0):
-        _rotate_fp_delta(fp, board.pads, 90.0)
+        _restore_fp(fp, board.pads, base_snap)
+        _rotate_fp_delta(fp, board.pads, angle)
         if not _fp_inside_edge(fp, board, edge_mm):
             continue
         if not allow_conflicts and _has_any_conflict(
@@ -1225,7 +1401,7 @@ def _optimize_rotation_for_hpwl(
         if h + 0.10 < best_hpwl:
             best_hpwl = h
             best_delta = angle
-    _rotate_fp_delta(fp, board.pads, 90.0)  # back to 0°
+    _restore_fp(fp, board.pads, base_snap)
     if best_delta > 0:
         _rotate_fp_delta(fp, board.pads, best_delta)
     return best_delta
@@ -1242,7 +1418,9 @@ def _anneal_refine(
     iterations: int = 160,
     pin_pairs: Optional[Dict[str, Tuple[int, float]]] = None,
 ) -> None:
-    """Fast deterministic simulated-annealing polish minimizing weighted HPWL, crossings & critical loops."""
+    """Deterministic simulated-annealing polish with move-delta temperature scaling,
+    incremental HPWL updates, MST crossing penalty, and role-safe swap constraints.
+    """
     if not movable:
         return
     rng = random.Random(42)
@@ -1250,84 +1428,200 @@ def _anneal_refine(
     x0, y0, x1, y1 = board.bounds()
     bw, bh = max(5.0, x1 - x0), max(5.0, y1 - y0)
     by_ref = {f.ref: f for f in fps_all}
+    no_swap_roles = {"decoupling_cap", "load_cap", "crystal", "power_reg", "switch", "connector", "mounting_hole", "anchor_ic"}
 
-    def _cost() -> float:
-        c = compute_hpwl(board, weighted=True) + 4.0 * _count_ratsnest_crossings(board)
+    # Precompute net weights and pad lists for fast incremental HPWL calculation
+    net_pads: Dict[str, List[Pad]] = {}
+    net_weights: Dict[str, float] = {}
+    for p in pads:
+        if _is_real_net(p.net_name):
+            net_pads.setdefault(p.net_name, []).append(p)
+    for name in net_pads:
+        w = 1.0
+        if _CLK_NAME_RE.search(name):
+            w = 3.0
+        elif _HS_NAME_RE.search(name):
+            w = 2.4
+        elif _ANALOG_NAME_RE.search(name):
+            w = 1.8
+        elif _PWR_NAME_RE.search(name):
+            w = 1.5
+        elif _GND_NAME_RE.search(name):
+            w = 0.8
+        net_weights[name] = w
+
+    fp_net_map: Dict[str, Set[str]] = {
+        f.ref: {pads[i].net_name for i in f.pad_indices if _is_real_net(pads[i].net_name)}
+        for f in movable
+    }
+
+    def _net_whpwl(name: str) -> float:
+        ps = net_pads.get(name)
+        if not ps or len(ps) < 2:
+            return 0.0
+        xs = [p.x_mm for p in ps]
+        ys = [p.y_mm for p in ps]
+        return net_weights[name] * ((max(xs) - min(xs)) + (max(ys) - min(ys)))
+
+    net_cost_cache: Dict[str, float] = {n: _net_whpwl(n) for n in net_pads}
+    total_whpwl = sum(net_cost_cache.values())
+    cur_cross = _count_ratsnest_crossings(board)
+
+    def _tether_cost(ref: str) -> float:
+        if not pin_pairs or ref not in pin_pairs:
+            return 0.0
+        fp_o = by_ref.get(ref)
+        if fp_o is None:
+            return 0.0
+        pidx, max_d = pin_pairs[ref]
+        fcx, fcy = fp_o.bbox_center()
+        d = math.hypot(fcx - pads[pidx].x_mm, fcy - pads[pidx].y_mm)
+        return (d - max_d) * 16.0 if d > max_d else 0.0
+
+    total_tether = sum(_tether_cost(r) for r in (pin_pairs or {}))
+
+    def _eval_delta(affected_refs: Tuple[str, ...]) -> Tuple[float, dict, int, float]:
+        affected_nets: Set[str] = set()
+        for r in affected_refs:
+            affected_nets |= fp_net_map.get(r, set())
+        new_net_vals = {n: _net_whpwl(n) for n in affected_nets}
+        d_hpwl = sum(new_net_vals[n] - net_cost_cache[n] for n in affected_nets)
+        new_cross = _count_ratsnest_crossings(board)
+        d_cross = 4.0 * (new_cross - cur_cross)
+        d_tether = 0.0
         if pin_pairs:
-            for ref, (pidx, max_d) in pin_pairs.items():
-                fp = by_ref.get(ref)
-                if fp is None:
-                    continue
-                fcx, fcy = fp.bbox_center()
-                d = math.hypot(fcx - pads[pidx].x_mm, fcy - pads[pidx].y_mm)
-                if d > max_d:
-                    c += (d - max_d) * 14.0
-        return c
+            for r in affected_refs:
+                if r in pin_pairs:
+                    d_tether += _tether_cost(r)
+        return (d_hpwl + d_cross + d_tether), new_net_vals, new_cross, d_tether
 
     def _is_legal(fp: Footprint) -> bool:
         if not _fp_inside_edge(fp, board, edge_mm):
             return False
         return not _has_any_conflict(fp, fps_all, pads, board, edge_conns, shoulders, margin_mm)
 
-    cur_cost = _cost()
-    for it in range(iterations):
-        temp = max(0.05, 1.0 - it / float(max(1, iterations)))
-        fp = rng.choice(movable)
-        old_x, old_y, old_a = fp.x_mm, fp.y_mm, fp.angle_deg
-        move_type = rng.random()
+    # Sample typical positive move delta to scale initial temperature T0 properly
+    # (never scale T0 to total board HPWL, which degenerates SA into a random walk!).
+    pos_deltas: List[float] = []
+    for _ in range(min(18, max(6, len(movable) * 2))):
+        fp_s = rng.choice(movable)
+        snap_s = _snapshot_fp(fp_s, pads)
+        old_t = _tether_cost(fp_s.ref)
+        step_s = max(0.4, min(bw, bh) * 0.06)
+        _move_fp_origin(fp_s, pads, fp_s.x_mm + rng.uniform(-step_s, step_s), fp_s.y_mm + rng.uniform(-step_s, step_s))
+        _clamp_to_board(fp_s, pads, board, edge_mm)
+        if _is_legal(fp_s):
+            d_val, _, _, _ = _eval_delta((fp_s.ref,))
+            _restore_fp(fp_s, pads, snap_s)
+            d_val = d_val - old_t
+            if d_val > 0.05:
+                pos_deltas.append(d_val)
+        else:
+            _restore_fp(fp_s, pads, snap_s)
 
-        if move_type < 0.65:
-            step = max(0.4, min(bw, bh) * 0.10 * temp)
-            nx = fp.x_mm + rng.uniform(-step, step)
-            ny = fp.y_mm + rng.uniform(-step, step)
+    if pos_deltas:
+        pos_deltas.sort()
+        med_delta = pos_deltas[len(pos_deltas) // 2]
+        t_start = max(1.5, min(60.0, med_delta / math.log(1.6)))
+    else:
+        t_start = 4.0
+    t_end = max(0.05, t_start * 0.025)
+
+    for it in range(iterations):
+        frac = it / float(max(1, iterations))
+        temp = t_start * ((t_end / t_start) ** frac)
+        fp = rng.choice(movable)
+        snap_a = _snapshot_fp(fp, pads)
+        old_tether_a = _tether_cost(fp.ref)
+        move_type = rng.random()
+        is_tethered = fp.role in ("decoupling_cap", "load_cap")
+
+        if move_type < 0.65 or is_tethered:
+            max_step = 2.0 if is_tethered else max(0.4, min(bw, bh) * 0.10 * (1.0 - 0.8 * frac))
+            nx = fp.x_mm + rng.uniform(-max_step, max_step)
+            ny = fp.y_mm + rng.uniform(-max_step, max_step)
             _move_fp_origin(fp, pads, nx, ny)
             _clamp_to_board(fp, pads, board, edge_mm)
             if not _is_legal(fp):
-                _move_fp_origin(fp, pads, old_x, old_y)
+                _restore_fp(fp, pads, snap_a)
                 continue
+            new_tether_a = _tether_cost(fp.ref)
+            affected_nets = fp_net_map.get(fp.ref, set())
+            new_vals = {n: _net_whpwl(n) for n in affected_nets}
+            new_cross = _count_ratsnest_crossings(board)
+            delta = (
+                sum(new_vals[n] - net_cost_cache[n] for n in affected_nets)
+                + 4.0 * (new_cross - cur_cross)
+                + (new_tether_a - old_tether_a)
+            )
+            if delta <= 0.0 or rng.random() < math.exp(-delta / temp):
+                net_cost_cache.update(new_vals)
+                cur_cross = new_cross
+                total_tether += (new_tether_a - old_tether_a)
+            else:
+                _restore_fp(fp, pads, snap_a)
         elif move_type < 0.85 and len(fp.pad_indices) >= 2 and not fp.edge_pinned:
             _rotate_fp_delta(fp, pads, 90.0)
             if not _is_legal(fp):
-                _rotate_fp_delta(fp, pads, -90.0)
+                _restore_fp(fp, pads, snap_a)
                 continue
+            new_tether_a = _tether_cost(fp.ref)
+            affected_nets = fp_net_map.get(fp.ref, set())
+            new_vals = {n: _net_whpwl(n) for n in affected_nets}
+            new_cross = _count_ratsnest_crossings(board)
+            delta = (
+                sum(new_vals[n] - net_cost_cache[n] for n in affected_nets)
+                + 4.0 * (new_cross - cur_cross)
+                + (new_tether_a - old_tether_a)
+            )
+            if delta <= 0.0 or rng.random() < math.exp(-delta / temp):
+                net_cost_cache.update(new_vals)
+                cur_cross = new_cross
+                total_tether += (new_tether_a - old_tether_a)
+            else:
+                _restore_fp(fp, pads, snap_a)
         else:
+            if fp.role in no_swap_roles or fp.edge_pinned:
+                continue
             cand_list = [
                 o for o in movable
                 if o.ref != fp.ref
                 and not o.edge_pinned
-                and not fp.edge_pinned
-                and abs(o.width_mm - fp.width_mm) < 3.5
-                and abs(o.height_mm - fp.height_mm) < 3.5
+                and o.role not in no_swap_roles
+                and (
+                    (abs(o.width_mm - fp.width_mm) < 3.5 and abs(o.height_mm - fp.height_mm) < 3.5)
+                    or (abs(o.height_mm - fp.width_mm) < 3.5 and abs(o.width_mm - fp.height_mm) < 3.5)
+                )
             ]
             if not cand_list:
                 continue
             other = rng.choice(cand_list)
-            o_ox, o_oy = other.x_mm, other.y_mm
+            snap_b = _snapshot_fp(other, pads)
+            old_tether_b = _tether_cost(other.ref)
             fcx, fcy = fp.bbox_center()
             ocx, ocy = other.bbox_center()
             _move_fp_center_to(fp, pads, ocx, ocy)
             _move_fp_center_to(other, pads, fcx, fcy)
             if not (_is_legal(fp) and _is_legal(other)):
-                _move_fp_origin(fp, pads, old_x, old_y)
-                _move_fp_origin(other, pads, o_ox, o_oy)
+                _restore_fp(fp, pads, snap_a)
+                _restore_fp(other, pads, snap_b)
                 continue
-            new_cost = _cost()
-            delta = new_cost - cur_cost
-            if delta <= 0 or rng.random() < math.exp(-delta / (4.0 * temp)):
-                cur_cost = new_cost
+            new_tether_ab = _tether_cost(fp.ref) + _tether_cost(other.ref)
+            affected_nets = fp_net_map.get(fp.ref, set()) | fp_net_map.get(other.ref, set())
+            new_vals = {n: _net_whpwl(n) for n in affected_nets}
+            new_cross = _count_ratsnest_crossings(board)
+            delta = (
+                sum(new_vals[n] - net_cost_cache[n] for n in affected_nets)
+                + 4.0 * (new_cross - cur_cross)
+                + (new_tether_ab - (old_tether_a + old_tether_b))
+            )
+            if delta <= 0.0 or rng.random() < math.exp(-delta / temp):
+                net_cost_cache.update(new_vals)
+                cur_cross = new_cross
+                total_tether += (new_tether_ab - (old_tether_a + old_tether_b))
             else:
-                _move_fp_origin(fp, pads, old_x, old_y)
-                _move_fp_origin(other, pads, o_ox, o_oy)
-            continue
-
-        new_cost = _cost()
-        delta = new_cost - cur_cost
-        if delta <= 0 or rng.random() < math.exp(-delta / (3.0 * temp)):
-            cur_cost = new_cost
-        else:
-            _move_fp_origin(fp, pads, old_x, old_y)
-            if abs(fp.angle_deg - old_a) > 1e-3:
-                _rotate_fp_delta(fp, pads, old_a - fp.angle_deg)
+                _restore_fp(fp, pads, snap_a)
+                _restore_fp(other, pads, snap_b)
 
 
 def _snap_to_grid(
@@ -1942,18 +2236,27 @@ def auto_place_board(
             _move_fp_center_to(xtal, pads, cx, cy)
         _clamp_to_board(xtal, pads, board, edge_margin_mm)
 
-    # Step 11: Crystal load caps staggered cleanly beside crystal courtyard
+    # Step 11: Crystal load caps staggered cleanly beside crystal courtyard (and tethered!)
+    critical_pin_pairs: Dict[str, Tuple[int, float]] = {}
     load_cap_items: List[Tuple[Footprint, float, float, str, Tuple[float, float, float, float]]] = []
+    load_cap_meta: List[Tuple[Footprint, Footprint]] = []
     for cap in [fp for fp in fps if fp.role == "load_cap" and not fp.locked]:
         xtal = next((placed_crystals[n] for n in _fp_nets(cap, pads) if n in placed_crystals), None)
         if xtal is not None:
             xb = xtal.world_bbox()
             load_cap_items.append((cap, 0.5 * (xb[0] + xb[2]), 0.5 * (xb[1] + xb[3]), "right", xb))
             cap.placement_reason = f"Beside crystal {xtal.ref}"
+            load_cap_meta.append((cap, xtal))
         else:
             _move_fp_center_to(cap, pads, cx, cy)
             _clamp_to_board(cap, pads, board, edge_margin_mm)
     _stagger_along_side(load_cap_items, pads, board, edge_margin_mm, gap_mm=0.6)
+    for cap, xtal in load_cap_meta:
+        if xtal.pad_indices:
+            pidx = xtal.pad_indices[0]
+            ncx, ncy = cap.bbox_center()
+            d_xt = math.hypot(ncx - pads[pidx].x_mm, ncy - pads[pidx].y_mm)
+            critical_pin_pairs[cap.ref] = (pidx, max(4.5, d_xt + 1.0))
 
     # Step 12: Switching inductors beside regulator (SW/LX); filter inductors/ferrite beads at net-weighted midpoint!
     for ind in [fp for fp in fps if fp.role == "inductor" and not fp.locked]:
@@ -2007,7 +2310,6 @@ def auto_place_board(
 
     # Step 14: Decoupling / bypass caps paired 1-to-1 and staggered outside IC power/ref-pin courtyard
     used_ic_pins: Set[int] = set()
-    critical_pin_pairs: Dict[str, Tuple[int, float]] = {}
     decoup_items: List[Tuple[Footprint, float, float, str, Tuple[float, float, float, float]]] = []
     decoup_meta: List[Tuple[Footprint, int]] = []
     for cap in [fp for fp in fps if fp.role == "decoupling_cap" and not fp.locked]:
@@ -2050,7 +2352,7 @@ def auto_place_board(
         dist = math.hypot(ncx - tp.x_mm, ncy - tp.y_mm)
         l_nh = estimate_loop_inductance_nh(dist, return_multiplier=1.6)
         cap.placement_reason = f"{dist:.1f} mm (~{l_nh:.1f} nH) from {tp.ref}.{tp.pad_number}"
-        critical_pin_pairs[cap.ref] = (best_pin_idx, max(5.0, dist + 1.5))
+        critical_pin_pairs[cap.ref] = (best_pin_idx, max(4.5, dist + 1.0))
         stats.decoupling_caps_paired += 1
 
     # Step 15: Switches placed on a FREE accessible edge segment clear of headers & port corridors
@@ -2118,6 +2420,23 @@ def auto_place_board(
             elif not fp.placement_reason:
                 fp.placement_reason = "Net-weighted centroid"
             _move_fp_center_to(fp, pads, tx, ty)
+            # Nudge passive immediately off any locked anchor IC / keepout obstacle toward nearest perimeter edge
+            for obs in fps_all:
+                if obs.ref == fp.ref or obs.ref not in locked_refs:
+                    continue
+                if _overlaps(fp, obs, part_margin_mm):
+                    ob0, ob1, ob2, ob3 = obs.world_bbox(part_margin_mm * 0.5)
+                    fcx_p, fcy_p = fp.bbox_center()
+                    side_p = _nearest_bbox_side(fcx_p, fcy_p, (ob0, ob1, ob2, ob3))
+                    if side_p == "left":
+                        _move_fp_center_to(fp, pads, ob0 - fp.width_mm * 0.5 - 0.3, fcy_p)
+                    elif side_p == "right":
+                        _move_fp_center_to(fp, pads, ob2 + fp.width_mm * 0.5 + 0.3, fcy_p)
+                    elif side_p == "top":
+                        _move_fp_center_to(fp, pads, fcx_p, ob1 - fp.height_mm * 0.5 - 0.3)
+                    else:
+                        _move_fp_center_to(fp, pads, fcx_p, ob3 + fp.height_mm * 0.5 + 0.3)
+                    break
         else:
             _move_fp_center_to(fp, pads, cx, cy)
             fp.placement_reason = "Centered (unconnected/GND)"
@@ -2154,14 +2473,14 @@ def auto_place_board(
             margin_mm=0.20, edge_mm=max(0.50, edge_margin_mm * 0.6), max_iters=220,
         )
 
-    # Step 18: Deterministic simulated-annealing polish (respecting edge_pinned & live corridors!)
+    # Step 18: Deterministic simulated-annealing polish (respecting edge_pinned, tethered caps & live corridors!)
     eff_edge = max(0.50, edge_margin_mm)
     eff_margin = min(part_margin_mm, 0.30)
     if enable_annealing and len(fps) >= 4:
         movable = [
             f for f in fps
             if not f.locked and f.ref not in locked_refs and not f.edge_pinned
-            and f.role not in ("mounting_hole", "decoupling_cap", "crystal", "load_cap")
+            and f.role not in ("mounting_hole", "crystal")
         ]
         iters = min(360, max(120, len(movable) * 24))
         _anneal_refine(
@@ -2187,9 +2506,9 @@ def auto_place_board(
     # Step 21: Sync footprint-embedded keepout polygons to final footprint pose
     _sync_owned_keepouts(fps, orig_fp_state, orig_ko_pts)
 
-    # Step 22: Honest final verification against Edge.Cuts, JLCPCB drill gaps & connector corridors
+    # Step 22: Honest final verification against Edge.Cuts (caller's margin!), keepouts, drill gaps & corridors
     ov_rem, dr_rem, out_rem, out_refs = _count_conflicts(
-        fps, pads, board, margin_mm=min(part_margin_mm, 0.25) * 0.8, edge_mm=0.45
+        fps_all, pads, board, margin_mm=min(part_margin_mm, 0.25) * 0.8, edge_mm=max(0.45, edge_margin_mm - 0.05)
     )
     blk_rem, blk_refs = _check_blocked_connectors(fps, board)
     stats.overlaps_remaining = ov_rem

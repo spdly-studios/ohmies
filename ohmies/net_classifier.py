@@ -14,18 +14,27 @@ No manual user configuration required.
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from .design_rules_db import WIRE_PROFILES, WireProfile, get_wire_profile
 from .impedance import recommended_width_for_stackup
-from .models import BoardModel, DesignRules, NetRole, NetRule, Stackup, TraceTopology
+from .models import BoardModel, DesignRules, Footprint, NetRole, NetRule, Stackup, TraceTopology
+from .placer import _LED_COLOR_VALS
 from .power import ipc2221_trace_width_mm
 
 # Name pattern matchers
-_GROUND_RE = re.compile(r"(^|/|[-_(])(gnd|agnd|dgnd|pgnd|vss|avss|dvss|gnd\d*|0v|earth|shield)([_)-]|$)", re.IGNORECASE)
+_GROUND_RE = re.compile(r"(^|/|[-_(])(gnd|ugnd|agnd|dgnd|pgnd|vss|avss|dvss|gnd\d*|0v|earth|shield|ushield)([_)-]|$)", re.IGNORECASE)
 _PWR_HIGH_RE = re.compile(r"(^|/|[-_(])(vin|vbat|vbus|vsys|12v|24v|48v|v_in|v_bat|v_mot|vmot|vdd_hv|\+12v|\+24v|dc_in|pwr_in)([_)-]|\d|$)", re.IGNORECASE)
-_PWR_LOGIC_RE = re.compile(r"(^|/|[-_(])(vcc|vdd|avdd|dvdd|vref_pwr|pwr|power|3v3|3\.3v|5v|5\.0v|1v8|1\.8v|2v5|2\.5v|\+3v3|\+5v|\+3\.3v|\+1\.8v|\+vcc|\+vdd|v_\w+)(\d*|[_)-]|$)", re.IGNORECASE)
-_SWITCHING_RE = re.compile(r"(^|/|[-_(])(sw|lx|bst|boot|ph|phase|pwm|drv|gate|motor|coil|relay|ind)([_)-]|\d|$)", re.IGNORECASE)
+_PWR_LOGIC_RE = re.compile(r"(^|/|[-_(])(vcc|vdd|avcc|dvcc|usbvcc|avdd|dvdd|vdda|vddio|vcore|vref_pwr|pwr|power|3v3|3\.3v|5v|5\.0v|1v8|1\.8v|2v5|2\.5v|\+3v3|\+5v|\+3\.3v|\+1\.8v|\+vcc|\+vdd|v_\w+)(\d*|[_)-]|$)", re.IGNORECASE)
+_SWITCHING_RE = re.compile(
+    r"(?:^|/|[-_(])(?:lx|bst|phase|pwm|coil|relay|smps|buck|boost|sw_node|sw_out|sw_ph|sw_lx|vsw)(?:$|/|[-_)])"
+    r"|(?:^|/|[-_(])sw\d*(?:$|/|-|\))",
+    re.IGNORECASE,
+)
+_XTAL_REF_RE = re.compile(r"^(?:Y\d+|XTAL\d*|OSC\d*)$", re.IGNORECASE)
+_XTAL_TEXT_RE = re.compile(r"\b(?:crystal|xtal|resonator|oscillator)\b", re.IGNORECASE)
+_IND_TEXT_RE = re.compile(r"\b(?:ind|inductor|choke|ferrite|blm|bead)\b|\b\d+(?:\.\d+)?\s*[unm]h\b", re.IGNORECASE)
+_AUTO_NET_RE = re.compile(r"^(?:Net-\(|N\$)", re.IGNORECASE)
 _DIFF_POS_RE = re.compile(r"^(.+?)(_?d\+|_?p|\+|_pos)$", re.IGNORECASE)
 _USB_RE = re.compile(r"usb|d\+|d-", re.IGNORECASE)
 _CAN_485_RE = re.compile(r"can|485|rs485", re.IGNORECASE)
@@ -46,15 +55,15 @@ def _guess_voltage_and_current(net_name: str, pad_count: int, profile_code: str)
     if "12V" in n:
         return 12.0, max(1.5, 0.25 * pad_count)
     if "VBAT" in n or "VIN" in n or "VBUS" in n:
-        return 5.0, max(1.5, 0.22 * pad_count)
+        return 5.0, round(min(2.0, max(1.0, 0.22 * pad_count)), 2)
     if "5V" in n or "5.0V" in n:
-        return 5.0, max(1.0, 0.18 * pad_count)
+        return 5.0, round(min(2.0, max(0.8, 0.15 * pad_count)), 2)
     if "3V3" in n or "3.3V" in n or "VCC" in n or "VDD" in n:
-        return 3.3, max(0.8, min(2.0, 0.12 * pad_count))
+        return 3.3, round(min(1.8, max(0.6, 0.12 * pad_count)), 2)
     if "1V8" in n or "1.8V" in n:
         return 1.8, 0.45
     if profile_code == "GND":
-        return 0.0, max(1.2, min(2.5, 0.15 * pad_count))
+        return 0.0, round(min(2.0, max(1.0, 0.15 * pad_count)), 2)
     if profile_code == "SWITCHING":
         return 5.0, 1.0
     return 3.3, 0.05
@@ -109,24 +118,115 @@ def detect_diff_pairs(net_names: List[str]) -> Dict[str, str]:
     return pairs
 
 
+def _is_led_footprint(fp: Optional[Footprint]) -> bool:
+    if fp is None:
+        return False
+    val_u = (fp.value or "").strip().upper()
+    blob = f"{fp.lib_id} {fp.descr} {fp.tags}".lower()
+    if "led" in blob or "led" in val_u.lower():
+        return not (fp.ref or "").upper().startswith("R")
+    return val_u in _LED_COLOR_VALS
+
+
+def _is_xtal_footprint(ref: str, fp: Optional[Footprint]) -> bool:
+    if _XTAL_REF_RE.match((ref or "").strip()):
+        return True
+    if fp is None:
+        return False
+    blob = f"{fp.lib_id} {fp.descr} {fp.tags}"
+    return bool(_XTAL_TEXT_RE.search(blob))
+
+
+def _is_inductor_footprint(ref: str, fp: Optional[Footprint]) -> bool:
+    if _is_led_footprint(fp):
+        return False
+    if fp is None:
+        return False
+    blob = f"{fp.value} {fp.lib_id} {fp.descr} {fp.tags}"
+    return bool(_IND_TEXT_RE.search(blob))
+
+
 def _build_topology_context(board: BoardModel) -> Dict[str, Dict[str, object]]:
     """Inspect connected component types & pad fanout per net."""
+    import math
+
+    # Preserve first footprint per ref safely (duplicate refs share metadata anyway)
+    fp_by_ref: Dict[str, Footprint] = {}
+    for fp in board.footprints:
+        if fp.ref and fp.ref not in fp_by_ref:
+            fp_by_ref[fp.ref] = fp
+
+    # Compute rotation-aware min pad width and same-footprint different-net edge gap per pad
+    fp_cu_pads: Dict[str, List] = {}
+    for pad in board.pads:
+        if pad.pad_type == "np_thru_hole" or not any(l.endswith(".Cu") for l in pad.layers):
+            continue
+        fp_cu_pads.setdefault(pad.ref, []).append(pad)
+
+    pad_min_gap: Dict[int, float] = {}
+    for ref, plist in fp_cu_pads.items():
+        if len(plist) < 2 or len(plist) > 128:
+            continue
+        for i in range(len(plist)):
+            a = plist[i]
+            ra = math.radians(a.angle_deg)
+            ax = 0.5 * (a.size_x_mm * abs(math.cos(ra)) + a.size_y_mm * abs(math.sin(ra)))
+            ay = 0.5 * (a.size_x_mm * abs(math.sin(ra)) + a.size_y_mm * abs(math.cos(ra)))
+            best_g = 999.0
+            for j in range(len(plist)):
+                if i == j:
+                    continue
+                b = plist[j]
+                if a.net_name and b.net_name and a.net_name == b.net_name:
+                    continue
+                if not (set(a.layers) & set(b.layers) or "*.Cu" in a.layers or "*.Cu" in b.layers):
+                    continue
+                rb = math.radians(b.angle_deg)
+                bx = 0.5 * (b.size_x_mm * abs(math.cos(rb)) + b.size_y_mm * abs(math.sin(rb)))
+                by = 0.5 * (b.size_x_mm * abs(math.sin(rb)) + b.size_y_mm * abs(math.cos(rb)))
+                dx = max(0.0, abs(b.x_mm - a.x_mm) - (ax + bx))
+                dy = max(0.0, abs(b.y_mm - a.y_mm) - (ay + by))
+                g = math.hypot(dx, dy)
+                if g < best_g:
+                    best_g = g
+            if best_g < 900.0:
+                pad_min_gap[id(a)] = best_g
+
     ctx: Dict[str, Dict[str, object]] = {}
     for pad in board.pads:
-        if not pad.net_name:
+        if not pad.net_name or pad.pad_type == "np_thru_hole" or not any(l.endswith(".Cu") for l in pad.layers):
             continue
-        info = ctx.setdefault(pad.net_name, {"pads": 0, "refs": set(), "has_cap": False, "has_xtal": False, "has_ind": False, "has_conn": False})
+        info = ctx.setdefault(
+            pad.net_name,
+            {
+                "pads": 0,
+                "refs": set(),
+                "has_cap": False,
+                "has_xtal": False,
+                "has_ind": False,
+                "has_conn": False,
+                "min_pad_w": 999.0,
+                "min_edge_gap": 999.0,
+            },
+        )
         info["pads"] = int(info["pads"]) + 1
         ref = pad.ref.upper()
         info["refs"].add(ref)
+        fp = fp_by_ref.get(pad.ref)
         if ref.startswith("C") and not ref.startswith("CN"):
             info["has_cap"] = True
-        if ref.startswith(("Y", "X")):
+        if _is_xtal_footprint(pad.ref, fp):
             info["has_xtal"] = True
-        if ref.startswith("L"):
+        if _is_inductor_footprint(pad.ref, fp):
             info["has_ind"] = True
         if ref.startswith(("J", "P", "CN", "CON")):
             info["has_conn"] = True
+        pw = min(pad.size_x_mm, pad.size_y_mm)
+        if pw > 0.05 and pw < float(info["min_pad_w"]):
+            info["min_pad_w"] = pw
+        eg = pad_min_gap.get(id(pad), 999.0)
+        if eg < float(info["min_edge_gap"]):
+            info["min_edge_gap"] = eg
     return ctx
 
 
@@ -148,7 +248,7 @@ def _choose_profile_code(net_name: str, diff_pairs: Dict[str, str], net_ctx: Dic
         return "RF_50R"
     if _CLK_RE.search(clean) or net_ctx.get("has_xtal"):
         return "CLOCK"
-    if _SWITCHING_RE.search(clean) or (net_ctx.get("has_ind") and int(net_ctx.get("pads", 0)) >= 2):
+    if _SWITCHING_RE.search(clean) or (net_ctx.get("has_ind") and int(net_ctx.get("pads", 0)) >= 2 and not _PWR_LOGIC_RE.search(clean)):
         return "SWITCHING"
     if _I2C_RE.search(clean):
         return "I2C_OD"
@@ -156,8 +256,8 @@ def _choose_profile_code(net_name: str, diff_pairs: Dict[str, str], net_ctx: Dic
         return "BUS_MATCH"
     if _ANALOG_RE.search(clean) or _ANALOG_CAMEL_RE.search(clean):
         return "ANALOG"
-    # High-fanout unnamed net connected to decoupling caps often behaves like a power rail
-    if int(net_ctx.get("pads", 0)) >= 6 and net_ctx.get("has_cap"):
+    # High-fanout UNNAMED auto-net connected to decoupling caps often behaves like a power rail
+    if _AUTO_NET_RE.match(clean) and int(net_ctx.get("pads", 0)) >= 6 and net_ctx.get("has_cap"):
         return "PWR_LOGIC"
     return "UART_IO"
 
@@ -226,23 +326,23 @@ def classify_nets(
             topology = TraceTopology(imp.topology)
             rationale = f"{target_z0:.0f}Ω {topology.value} (ach {achieved_z0:.1f}Ω) • {profile.isolation_mult_w:.0f}W • 0-via pref"
         elif profile_code in ("GND", "PWR_HIGH", "PWR_LOGIC", "SWITCHING"):
-            # Standard default is 0.50mm for power/ground; widen only when IPC-2221 current requires it
-            base_pwr = max(profile.min_width_mm, rules.default_power_width_mm if profile_code != "SWITCHING" else 0.50)
-            # Use 15°C rise allowance check so typical <=1.3A logic/GND rails cleanly stay 0.50mm
+            # Honor configured power width (default 0.50mm); widen only when IPC-2221 current requires it
+            base_pwr = max(rules.min_trace_width_mm, profile.min_width_mm, rules.default_power_width_mm if profile_code != "SWITCHING" else 0.35)
             ipc_w = ipc2221_trace_width_mm(
                 current_a=current_a,
                 temp_rise_c=max(rules.temp_rise_c, 15.0) if profile_code in ("PWR_LOGIC", "GND") else rules.temp_rise_c,
                 copper_thickness_mm=cu_thick,
                 min_width_mm=base_pwr,
-                max_width_mm=profile.max_width_mm,
+                max_width_mm=min(profile.max_width_mm, 1.00),
             )
-            width_mm = round(max(0.50, ipc_w), 3)
-            if abs(width_mm - 0.50) < 0.01:
-                rationale = f"0.50mm default power • IPC-2221 OK for {current_a:.1f}A • {pad_count} pads"
+            width_mm = round(max(rules.min_trace_width_mm, ipc_w), 3)
+            if abs(width_mm - base_pwr) < 0.01:
+                rationale = f"{width_mm:.2f}mm power • IPC-2221 OK for {current_a:.1f}A • {pad_count} pads"
             else:
                 rationale = f"IPC-2221 {current_a:.1f}A @ ΔT={rules.temp_rise_c:.0f}°C → {width_mm:.2f}mm • {pad_count} pads"
         else:
-            width_mm = round(max(rules.min_trace_width_mm, profile.base_width_mm), 3)
+            sig_base = min(profile.max_width_mm, max(rules.min_trace_width_mm, rules.default_signal_width_mm))
+            width_mm = round(sig_base, 3)
             if profile_code == "ANALOG":
                 rationale = f"Low-noise {width_mm:.2f}mm • {profile.isolation_mult_w:.0f}W isolation from clocks/PWR"
             elif profile_code == "BUS_MATCH":
@@ -252,11 +352,24 @@ def classify_nets(
             else:
                 rationale = f"45° chamfered {width_mm:.2f}mm • shortest path • DFM safe"
 
+        # Fine-pitch pad cap so traces can physically escape dense QFN/MSOP footprints
+        min_pad_w = float(nctx.get("min_pad_w", 999.0))
+        min_edge_gap = float(nctx.get("min_edge_gap", 999.0))
+        iso_mult = profile.isolation_mult_w
+        if min_pad_w <= 0.45 or min_edge_gap <= 0.35:
+            fp_cap = 0.40 if role in (NetRole.POWER, NetRole.GROUND) else 0.25
+            capped = round(max(rules.min_trace_width_mm, min(width_mm, fp_cap)), 3)
+            if capped < width_mm - 1e-3:
+                rationale = f"{rationale} · fine-pitch cap {width_mm:.2f}→{capped:.2f}mm"
+                width_mm = capped
+            if stackup.layer_count <= 2:
+                iso_mult = min(iso_mult, 2.5)
+
         result[net_name] = NetRule(
             net_name=net_name,
             role=role,
             trace_width_mm=width_mm,
-            clearance_mm=max(rules.default_clearance_mm, profile.clearance_mm),
+            clearance_mm=max(rules.default_clearance_mm, profile.clearance_mm if min_edge_gap > 0.35 else rules.default_clearance_mm),
             current_a=round(current_a, 2),
             voltage_v=voltage_v,
             target_z0_ohm=target_z0,
@@ -270,7 +383,7 @@ def classify_nets(
             max_vias=profile.max_vias_per_conn,
             wire_profile=profile.code,
             wire_label=profile.display_name,
-            isolation_mult_w=profile.isolation_mult_w,
+            isolation_mult_w=iso_mult,
             via_penalty_mult=profile.via_penalty_mult,
             prefer_single_layer=profile.prefer_single_layer,
             guideline_ref=profile.guideline_ref,

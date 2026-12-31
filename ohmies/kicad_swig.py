@@ -132,6 +132,7 @@ def read_board_via_swig(pboard) -> BoardModel:
             x_mm=round(fx, 4),
             y_mm=round(fy, 4),
             angle_deg=float(fp.GetOrientationDegrees()),
+            locked=bool(fp.IsLocked()) if hasattr(fp, "IsLocked") else False,
             width_mm=round((c_max_x - c_min_x), 3) if has_crtyd else 4.0,
             height_mm=round((c_max_y - c_min_y), 3) if has_crtyd else 4.0,
             crtyd_min_x_mm=c_min_x,
@@ -165,14 +166,25 @@ def read_board_via_swig(pboard) -> BoardModel:
     for item in pboard.GetTracks():
         if isinstance(item, pcbnew.PCB_VIA):
             pos = item.GetPosition()
+            start_l, end_l = cu_layers[0], cu_layers[-1]
+            try:
+                tl = pboard.GetLayerName(item.TopLayer())
+                bl = pboard.GetLayerName(item.BottomLayer())
+                if tl:
+                    start_l = str(tl)
+                if bl:
+                    end_l = str(bl)
+            except Exception:
+                pass
             vias.append(Via(
                 net_name=str(item.GetNetname()),
                 x_mm=float(to_mm(pos.x)),
                 y_mm=float(to_mm(pos.y)),
                 diameter_mm=float(to_mm(item.GetWidth())),
                 drill_mm=float(to_mm(item.GetDrill())),
-                start_layer=cu_layers[0],
-                end_layer=cu_layers[-1],
+                start_layer=start_l,
+                end_layer=end_l,
+                locked=bool(item.IsLocked()) if hasattr(item, "IsLocked") else False,
             ))
         else:
             s = item.GetStart()
@@ -185,6 +197,7 @@ def read_board_via_swig(pboard) -> BoardModel:
                 x2_mm=float(to_mm(e.x)),
                 y2_mm=float(to_mm(e.y)),
                 width_mm=float(to_mm(item.GetWidth())),
+                locked=bool(item.IsLocked()) if hasattr(item, "IsLocked") else False,
             ))
 
     # Read keepout / rule-area zones
@@ -242,14 +255,18 @@ def apply_routes_via_swig(
     tracks: List[Track],
     vias: List[Via],
     replace_existing: bool = True,
+    route_mode: str | None = None,
 ) -> Tuple[int, int]:
     """Apply routed tracks and vias back to `pcbnew.BOARD` and refresh view."""
     import pcbnew
 
     from_mm = pcbnew.FromMM
+    mode = route_mode or ("replace_unlocked" if replace_existing else "merge")
 
-    if replace_existing:
+    if mode in ("replace_unlocked", "replace_all"):
         for item in list(pboard.GetTracks()):
+            if mode == "replace_unlocked" and hasattr(item, "IsLocked") and item.IsLocked():
+                continue
             pboard.Remove(item)
 
     net_codes = {str(ni.GetNetname()): int(c) for c, ni in pboard.GetNetsByNetcode().items()}
@@ -279,14 +296,19 @@ def apply_routes_via_swig(
     return len(tracks), len(vias)
 
 
-def apply_copper_pours_via_swig(pboard, pours: List[CopperPourZone]) -> int:
+def apply_copper_pours_via_swig(pboard, pours: List[CopperPourZone], pour_mode: str | None = None) -> int:
     """Create and fill GND/Power copper pour zones in legacy SWIG."""
     import pcbnew
 
+    mode = pour_mode or "replace_ohmies"
     net_codes = {str(ni.GetNetname()): int(c) for c, ni in pboard.GetNetsByNetcode().items()}
-    for old_z in list(pboard.Zones()):
-        if str(old_z.GetZoneName()).startswith("Ohmies_"):
+    if mode == "replace_all":
+        for old_z in list(pboard.Zones()):
             pboard.Remove(old_z)
+    elif mode == "replace_ohmies":
+        for old_z in list(pboard.Zones()):
+            if str(old_z.GetZoneName()).startswith(("Ohmies_", "ViaPath_")):
+                pboard.Remove(old_z)
 
     for p in pours:
         z = pcbnew.ZONE(pboard)
@@ -387,14 +409,28 @@ def register_action_plugin() -> None:
             pboard = pcbnew.GetBoard()
             board_model = read_board_via_swig(pboard)
 
-            def on_apply(tracks, vias):
-                return apply_routes_via_swig(pboard, tracks, vias, replace_existing=True)
+            def on_apply(tracks, vias, route_mode="replace_unlocked"):
+                return apply_routes_via_swig(pboard, tracks, vias, route_mode=route_mode)
 
             def on_place(footprints):
                 return apply_placements_via_swig(pboard, footprints)
 
+            def on_silk(placements):
+                return apply_silkscreen_via_swig(pboard, placements)
+
+            def on_pour(pours, pour_mode="replace_ohmies"):
+                return apply_copper_pours_via_swig(pboard, pours, pour_mode=pour_mode)
+
             parent = wx.GetTopLevelWindows()[0] if wx.GetTopLevelWindows() else None
-            dlg = OhmiesDialog(parent, board=board_model, apply_callback=on_apply, place_callback=on_place)
+            dlg = OhmiesDialog(
+                parent,
+                board=board_model,
+                apply_callback=on_apply,
+                place_callback=on_place,
+                silk_callback=on_silk,
+                pour_callback=on_pour,
+                mode_label="SWIG",
+            )
             dlg.ShowModal()
             dlg.Destroy()
 

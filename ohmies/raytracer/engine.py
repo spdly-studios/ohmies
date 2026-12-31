@@ -9,6 +9,7 @@ Features:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import shutil
@@ -235,6 +236,20 @@ def find_kicad_cli() -> Optional[Path]:
     return None
 
 
+def glb_cache_path_for_board(board_path: str | Path) -> Path:
+    """Return a collision-free temp `.glb` cache path keyed by resolved path, mtime, and size."""
+    src = Path(board_path).resolve()
+    try:
+        st = src.stat()
+        sig = f"{src}|{st.st_mtime_ns}|{st.st_size}"
+    except OSError:
+        sig = str(src)
+    digest = hashlib.sha1(sig.encode("utf-8", errors="replace")).hexdigest()[:12]
+    tmp_dir = Path(tempfile.gettempdir()) / "ohmies_3d_rt"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    return tmp_dir / f"{src.stem}_{digest}.glb"
+
+
 def export_board_to_glb(board_path: str | Path, out_glb: Optional[str | Path] = None, timeout_s: int = 90) -> Tuple[Optional[Path], str]:
     """Export a `.kicad_pcb` to `.glb` using `kicad-cli`, returning (path, message)."""
     cli = find_kicad_cli()
@@ -246,12 +261,16 @@ def export_board_to_glb(board_path: str | Path, out_glb: Optional[str | Path] = 
         return None, f"Board file not found: {src}"
 
     if out_glb is None:
-        tmp_dir = Path(tempfile.gettempdir()) / "ohmies_3d_rt"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        out_path = tmp_dir / f"{src.stem}.glb"
+        out_path = glb_cache_path_for_board(src)
     else:
         out_path = Path(out_glb)
         out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Clear stale output so a failed export can never silently return old geometry
+    try:
+        out_path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
     flag_sets = [
         [
@@ -312,7 +331,7 @@ def load_scene_for_board(
     if board_model is not None:
         sc = build_scene_from_board_model(board_model)
         suffix = f" ({'; '.join(notes)})" if notes else ""
-        return sc, f"BoardModel procedural 3D ({sc.triangle_count:,} tris){suffix}"
+        return sc, f"WARNING: Procedural 3D fallback — no KiCad 3D models loaded ({sc.triangle_count:,} tris){suffix}"
 
     raise RuntimeError(f"Could not load 3D scene ({'; '.join(notes) or 'no input provided'})")
 
