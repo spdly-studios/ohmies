@@ -21,6 +21,7 @@ path-traced PCB viewer.
 | [net-labels.html](net-labels.html) | Offline Net Labels Guide opened by the KiCad plugin |
 | [index.html](index.html) | Project website (published by GitHub Pages from `main` / repository root to https://ohmies.spdly.ro.to/) |
 | [SPEC.md](SPEC.md) | Product & technical specification |
+| [todo.md](todo.md) | The build list: what is next, why, and how to know it is done |
 | [LICENCE](LICENCE) | PolyForm Noncommercial License 1.0.0 (source-available, not open source) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | What a contribution means, and how to send one |
 
@@ -43,6 +44,10 @@ path-traced PCB viewer.
 - **Negotiated-congestion rip-up & reroute**: MST decomposition (decoupling-first), inward pad escape bridges for border-hugging headers, surgical rip-up/reroute rescue passes, H/V discipline protecting inner planes on 3L–4L, and strict **0-via enforcement in 1L mode**.
 - **Cost fields per expansion**: clearance/keepout block mask, crosstalk proximity field scaled by an SI weight that decays across passes, via cost, and bend cost. Connections that fail a pass move to the front of the next one and raise the history cost around them.
 - **Length matching**: trombone meanders on the shorter side of differential pairs and matched bus groups, within the configured tolerance.
+- **Differential pairs routed as pairs**: the second side is laid beside the first at the gap the impedance solver chose, offset sideways and re-checked against every other net, so the run stays parallel and the meander pass has almost no skew left to fix. When the offset has no room the pair falls back to independent routing and says so (`--no-diff-coupling` turns it off).
+- **Re-routes a board that already has copper**: tracks and vias already on the board are kept, treated as obstacles for every other net and as connection targets for their own, so a second run only fills the gaps and never throws away a hand edit (`ohmies/connectivity.py`). `--reroute <NET>` names a net to replace anyway.
+- **A DRC fix pass**: width and clearance findings are repaired in bounded rounds - a narrow track is widened to its rule, a clearance violation is cleared by re-routing the shorter of the two nets on its own - and each repair is re-checked before it is kept (`ohmies/drc_fix.py`). Anything it cannot repair is reported with the reason, never silently dropped.
+- **Per-project intent file**: `ohmies.intent.json` beside the board sets net width, clearance, layers, diff pairing and gap, keepouts, fixed parts, and which nets a run may touch (`ohmies/intent.py`). Unknown keys and unknown net names are errors, not silent no-ops.
 - **Clean 45° geometry**: Bend-aware backtracking, full-span octilinear shortcutting, iterative double-turn collapse, chamfering, and collinear merging.
 
 ### 3. Design Config Sets (`ohmies/fab_presets.py`, `ohmies/jlcpcb.py`)
