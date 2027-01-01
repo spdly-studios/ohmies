@@ -322,6 +322,36 @@
               <li>SHA-1 GLB cache isolation · amber <code>FALLBACK</code> badge if procedural</li>
             </ul>
           </article>
+
+          <article class="cap-panel cap-panel--wide">
+            <div>
+              <div class="cap-top">
+                <span class="cap-num">08</span>
+                <span class="stamp stamp--green">IMPLEMENTED</span>
+              </div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">Existing-Copper Re-Routing</h3>
+              <p class="cap-desc">A run reads the copper already on the board first: a union-find over pads, tracks and vias joins them only where the copper actually touches, on a layer the pad or via reaches. Nets it finds already joined are left alone, that copper becomes an obstacle for every other net, and only the gaps get routed, so a hand edit survives the next pass.</p>
+            </div>
+            <ul class="cap-specs">
+              <li>Connectivity from real copper contact · per-layer reach</li>
+              <li><code>--reroute &lt;NET&gt;</code> for one net · <code>--ignore-existing-copper</code> for the board</li>
+            </ul>
+          </article>
+
+          <article class="cap-panel cap-panel--wide cap-panel--alt">
+            <div>
+              <div class="cap-top">
+                <span class="cap-num">09</span>
+                <span class="stamp stamp--green">IMPLEMENTED</span>
+              </div>
+              <h3 class="cap-name" style="margin-top:1.1rem;">Per-Project Intent File</h3>
+              <p class="cap-desc"><code>ohmies.intent.json</code> beside the board records what the tool cannot infer: net width, clearance and priority, via budget, layers, differential pairs and their gap, keepouts, fixed parts, and which nets a run may touch. Unknown keys, nets that are not on the board and footprints that do not exist are errors that name the closest match, so a typo cannot pass silently.</p>
+            </div>
+            <ul class="cap-specs">
+              <li>One file per folder · <code>&lt;board&gt;.ohmies.intent.json</code> for a single board</li>
+              <li>Strict schema · <code>python -m ohmies intent &lt;PCB_FILE&gt;</code> validates</li>
+            </ul>
+          </article>
         </div>
 
         <div class="roadmap-strip">
